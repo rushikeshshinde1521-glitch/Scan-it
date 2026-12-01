@@ -201,30 +201,32 @@ function runLabelValidation(){
     lastScanAssemblies=assemblies;
 
     if(errs.length === 0 && document.getElementById('checkDup').checked){
-        let duplicateReason = '';
-        // v17.2: check EVERY assembly's trace — Final Assembly and each Converter (SA).
-        // (1) same trace twice inside this one label, (2) trace already seen in history.
+        // v17.3: collect EVERY duplicate (Final + each Converter) so the FAIL
+        // banner lists them all — never overwrite one duplicate with another.
+        let duplicateReasons = [];
         let seenInScan = {};
         assemblies.forEach((a,i)=>{
             if(!a.trace) return;
             let lbl = a.type==='Final' ? 'Final Assembly' : ('Converter '+(i-(+faCountInput.value)+1));
+            // (1) same trace twice inside this one label
             if(seenInScan[a.trace]){
-                duplicateReason = 'Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Same trace appears twice in this label (' + seenInScan[a.trace] + ' and ' + lbl + ')';
+                duplicateReasons.push('Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Same trace appears twice in this label (' + seenInScan[a.trace] + ' and ' + lbl + ')');
             } else {
                 seenInScan[a.trace] = lbl;
             }
+            // (2) trace already seen in this device's history (first match is enough)
+            let foundInHistory = false;
             historyRecords.forEach(h=>{
-                if(!h.assemblies) return;
+                if(foundInHistory || !h.assemblies) return;
                 h.assemblies.forEach(old=>{
-                    if(old.trace === a.trace){
-                        duplicateReason = 'Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Previous Scan: ' + h.timestamp;
+                    if(!foundInHistory && old.trace === a.trace){
+                        duplicateReasons.push('Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Previous Scan: ' + h.timestamp);
+                        foundInHistory = true;
                     }
                 });
             });
         });
-        if(duplicateReason){
-            errs.push(duplicateReason);
-        }
+        duplicateReasons.forEach(r=>errs.push(r));
     }
     let result = errs.length ? 'FAIL' : 'PASS';
     let errorReason = errs.length ? errs.join(' | ') : '';
