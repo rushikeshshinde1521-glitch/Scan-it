@@ -202,12 +202,22 @@ function runLabelValidation(){
 
     if(errs.length === 0 && document.getElementById('checkDup').checked){
         let duplicateReason = '';
-        assemblies.forEach(a=>{
+        // v17.2: check EVERY assembly's trace — Final Assembly and each Converter (SA).
+        // (1) same trace twice inside this one label, (2) trace already seen in history.
+        let seenInScan = {};
+        assemblies.forEach((a,i)=>{
+            if(!a.trace) return;
+            let lbl = a.type==='Final' ? 'Final Assembly' : ('Converter '+(i-(+faCountInput.value)+1));
+            if(seenInScan[a.trace]){
+                duplicateReason = 'Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Same trace appears twice in this label (' + seenInScan[a.trace] + ' and ' + lbl + ')';
+            } else {
+                seenInScan[a.trace] = lbl;
+            }
             historyRecords.forEach(h=>{
                 if(!h.assemblies) return;
                 h.assemblies.forEach(old=>{
-                    if(a.trace && old.trace === a.trace){
-                        duplicateReason = 'Duplicate Trace Found | ' + a.trace + ' | Previous Scan: ' + h.timestamp;
+                    if(old.trace === a.trace){
+                        duplicateReason = 'Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Previous Scan: ' + h.timestamp;
                     }
                 });
             });
