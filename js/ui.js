@@ -259,19 +259,29 @@ function setupAutoUpdate(){
   let banner=document.getElementById('updateBanner');
   let btn=document.getElementById('updateBtn');
   if(btn) btn.onclick=function(){ window.location.reload(); };
+  let showBanner=function(){ if(banner) banner.classList.add('show'); };
   navigator.serviceWorker.getRegistration('./sw.js').then(function(reg){
     if(!reg) return;
+    // v17.5: an update installed in an earlier session may already be waiting —
+    // show the banner for it too, not only for updates found in this session.
+    if(reg.waiting && navigator.serviceWorker.controller) showBanner();
     reg.addEventListener('updatefound',function(){
       let nw=reg.installing;
       if(!nw) return;
       nw.addEventListener('statechange',function(){
-        if(nw.state==='installed' && navigator.serviceWorker.controller){
-          if(banner) banner.classList.add('show');
-        }
+        if(nw.state==='installed' && navigator.serviceWorker.controller) showBanner();
       });
+    });
+    // v17.5: with skipWaiting the new worker takes control right away —
+    // that moment is also an "update ready" signal for the banner.
+    navigator.serviceWorker.addEventListener('controllerchange',function(){
+      if(navigator.serviceWorker.controller) showBanner();
     });
     let check=function(){ try{ reg.update(); }catch(e){} };
     check();
     document.addEventListener('visibilitychange',function(){ if(!document.hidden) check(); });
+    // v17.5: long-open sessions re-check periodically, so an update pushed
+    // while the app sits open still surfaces the banner.
+    setInterval(check, 5*60*1000);
   }).catch(function(){});
 }
