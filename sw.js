@@ -1,7 +1,7 @@
 /* GM Scan Pro - Service Worker
    Caches the app shell so the PWA works fully offline.
    Bump CACHE_NAME on every release so devices pick up the new files. */
-const CACHE_NAME = 'gm-scan-pro-v17-4';
+const CACHE_NAME = 'gm-scan-pro-v17-5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,16 +9,16 @@ const APP_SHELL = [
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
-  './css/app.css?v=29',
-  './js/engine-boot.js?v=29',
-  './js/config.js?v=29',
-  './js/utils.js?v=29',
-  './js/dpm.js?v=29',
-  './js/parser.js?v=29',
-  './js/scanner.js?v=29',
-  './js/history.js?v=29',
-  './js/settings.js?v=29',
-  './js/ui.js?v=29',
+  './css/app.css?v=30',
+  './js/engine-boot.js?v=30',
+  './js/config.js?v=30',
+  './js/utils.js?v=30',
+  './js/dpm.js?v=30',
+  './js/parser.js?v=30',
+  './js/scanner.js?v=30',
+  './js/history.js?v=30',
+  './js/settings.js?v=30',
+  './js/ui.js?v=30',
   './vendor/zxing_reader.js',
   './vendor/zxing_reader.wasm'
 ];
@@ -38,7 +38,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.map((k) => {
         // v17: production — clean up ALL old caches (v15 shopfloor + v16 test builds).
         // Future v17.x updates only delete their own old v17 caches.
-        if (k !== CACHE_NAME && (k.indexOf('gm-scan-pro-v15') === 0 || k.indexOf('gm-scan-pro-v16') === 0 || k.indexOf('gm-scan-pro-v17-4') === 0)) return caches.delete(k);
+        if (k !== CACHE_NAME && (k.indexOf('gm-scan-pro-v15') === 0 || k.indexOf('gm-scan-pro-v16') === 0 || k.indexOf('gm-scan-pro-v17-5') === 0)) return caches.delete(k);
       })))
       .then(() => self.clients.claim())
   );
