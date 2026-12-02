@@ -65,12 +65,13 @@ function exportHistoryCsv(){
         if(f > maxFinal) maxFinal = f;
         if(c > maxConverter) maxConverter = c;
     });
-    let headers = ['Timestamp','Result','ErrorReason'];
+    let headers = ['Date','Time','Result','ErrorReason'];
     for(let i=1;i<=maxFinal;i++){headers.push(`Final${i}_VPPS`);headers.push(`Final${i}_Part`);headers.push(`Final${i}_Trace`);}
     for(let i=1;i<=maxConverter;i++){headers.push(`Converter${i}_VPPS`);headers.push(`Converter${i}_Part`);headers.push(`Converter${i}_Trace`);}
     let csv = headers.join(',') + '\n';
     historyRecords.forEach(h=>{
-        let row = [h.timestamp,h.result,h.errorReason || ''];
+        let ft = formatLocalDateTime(h.timestamp);
+        let row = [ft.date, ft.time, h.result, h.errorReason || ''];
         let finals = h.assemblies.filter(a=>a.type==='Final');
         let converters = h.assemblies.filter(a=>a.type==='Converter');
         for(let i=0;i<maxFinal;i++){

@@ -34,13 +34,26 @@ return String(s||'')
 // 2. Accepts Android hardware scans where '06' is dropped only if the payload strictly verifies as a valid GM assembly structure ([)>Y... or Y...P...12V...).
 // 3. Genuinely malformed headers or missing data fields FAIL.
 
-function formatHistoryTime(isoStr){
+function formatLocalDateTime(isoStr){
+    // Local wall-clock time on this device (Michigan shopfloor = Eastern),
+    // returned as MM/DD/YYYY and 24-hour HH:MM:SS for display and CSV export.
+    // Stored timestamps stay ISO/UTC internally so old records convert cleanly.
     try {
         let d = new Date(isoStr);
-        return d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}) + ' (' + d.toLocaleDateString() + ')';
+        if (isNaN(d.getTime())) return {date:'', time:''};
+        let p = n => String(n).padStart(2,'0');
+        return {
+            date: p(d.getMonth()+1)+'/'+p(d.getDate())+'/'+d.getFullYear(),
+            time: p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())
+        };
     } catch(e) {
-        return isoStr || '';
+        return {date:'', time:''};
     }
+}
+
+function formatHistoryTime(isoStr){
+    let f = formatLocalDateTime(isoStr);
+    return (f.date && f.time) ? (f.date + ' ' + f.time) : (isoStr || '');
 }
 
 function escapeHtml(str){
