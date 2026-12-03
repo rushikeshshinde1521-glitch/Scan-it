@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
 
-<link rel="stylesheet" href="css/app.css?v=32">
+<link rel="stylesheet" href="css/app.css?v=33">
 <script src="vendor/zxing_reader.js"></script>
-<script src="js/engine-boot.js?v=32"></script>
+<script src="js/engine-boot.js?v=33"></script>
 </head>
 <body data-tab="scan">
 <div class="update-banner" id="updateBanner"><span>New version available</span><button id="updateBtn">Update</button></div>
@@ -102,6 +102,9 @@
       <div class="row2" style="margin-top:0;margin-bottom:12px;">
         <button onclick="document.getElementById('csvImportFile').click()">Import CSV</button>
         <button id="restoreBackupBtn" style="display:none;" onclick="restoreHistoryBackup()">Restore Backup</button>
+      </div>
+      <div class="row2" style="margin-top:0;margin-bottom:12px;">
+        <button onclick="removeDuplicateRecords()">Remove Duplicates</button>
       </div>
       <input type="file" id="csvImportFile" accept=".csv,text/csv" style="display:none;" onchange="importHistoryCsv(this)">
       <div id="storageMeter" style="margin-bottom:12px;"></div>
@@ -262,16 +265,16 @@ X-API-Key: (your key, if set)
 <div id="pinModal" class="modal-overlay" onclick="handlePinModalClick(event)">
   <div class="modal-content" style="max-width:340px;">
     <div class="modal-header">
-      <h3><span style="font-size:1.2rem;">🔒</span> Supervisor PIN</h3>
+      <h3 id="pinTitle"><span style="font-size:1.2rem;">🔒</span> Supervisor PIN</h3>
       <button class="modal-close-btn" onclick="closePinModal()" aria-label="Close">&times;</button>
     </div>
     <div class="modal-body" style="text-align:center;">
-      <p style="margin:0 0 12px;color:var(--muted);font-size:0.92rem;">Enter the PIN to clear scan history.<br>Operators: ask your supervisor.</p>
-      <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" style="width:160px;text-align:center;font-size:1.3rem;letter-spacing:0.3em;padding:10px;" onkeydown="if(event.key==='Enter') submitClearPin()">
+      <p id="pinMessage" style="margin:0 0 12px;color:var(--muted);font-size:0.92rem;">Enter the PIN to clear scan history.<br>Operators: ask your supervisor.</p>
+      <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" style="width:160px;text-align:center;font-size:1.3rem;letter-spacing:0.3em;padding:10px;" onkeydown="if(event.key==='Enter') submitPin()">
       <div id="pinError" style="min-height:1.2em;margin-top:8px;color:var(--brand);font-size:0.88rem;"></div>
       <div class="row2" style="margin-top:10px;">
         <button onclick="closePinModal()">Cancel</button>
-        <button onclick="submitClearPin()">Unlock</button>
+        <button onclick="submitPin()">Unlock</button>
       </div>
     </div>
   </div>
@@ -300,13 +303,13 @@ X-API-Key: (your key, if set)
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="js/config.js?v=32"></script>
-<script src="js/utils.js?v=32"></script>
-<script src="js/dpm.js?v=32"></script>
-<script src="js/parser.js?v=32"></script>
-<script src="js/scanner.js?v=32"></script>
-<script src="js/history.js?v=32"></script>
-<script src="js/settings.js?v=32"></script>
-<script src="js/ui.js?v=32"></script>
+<script src="js/config.js?v=33"></script>
+<script src="js/utils.js?v=33"></script>
+<script src="js/dpm.js?v=33"></script>
+<script src="js/parser.js?v=33"></script>
+<script src="js/scanner.js?v=33"></script>
+<script src="js/history.js?v=33"></script>
+<script src="js/settings.js?v=33"></script>
+<script src="js/ui.js?v=33"></script>
 </body>
 </html>
