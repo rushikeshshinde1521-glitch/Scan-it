@@ -246,8 +246,7 @@ function removableCopies(group){
 
 function removeDuplicateRecords(){
     let dupGroups = findDuplicateRecordGroups();
-    if(!dupGroups.length){ showToast('No duplicate records found.'); return; }
-    let removeCount = dupGroups.reduce((s,g) => s + removableCopies(g).length, 0);
+    if(!dupGroups.length){ showToast('No duplicate records found.'); return; }    let removeCount = dupGroups.reduce((s,g) => s + removableCopies(g).length, 0);
     openPinModal(function(){
         if(!confirm('Remove ' + removeCount + ' duplicate records?\n\nOnly exact copies of the same scan are removed — every genuine scan stays, including scans that found duplicates. A backup snapshot will be saved first.')) return;
         try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
@@ -259,6 +258,49 @@ function removeDuplicateRecords(){
         renderHistoryTab();
         showToast('Removed ' + removeCount + ' duplicates. ' + historyRecords.length + ' scans remain.');
     }, 'Supervisor PIN', 'Enter the PIN to remove ' + removeCount + ' duplicate records.');
+}
+
+/* ---------- duplicate diagnostic (support tool) ---------- */
+
+// Shows exactly how this phone's records group under several matching rules,
+// so a mismatch can be pinpointed from a screenshot.
+function diagnoseDuplicates(){
+    let el = document.getElementById('dupDiagnosis');
+    if(!el) return;
+    let traceOf = r => { try { return (r.assemblies.find(a=>a.type==='Final') || r.assemblies[0] || {}).trace || ''; } catch(e){ return ''; } };
+    let groupBy = keyFn => {
+        let g = {};
+        historyRecords.forEach(r => { let k = keyFn(r); (g[k] = g[k] || []).push(r); });
+        return Object.values(g).filter(x => x.length > 1);
+    };
+    let bySecondTrace = groupBy(r => String(r.timestamp||'').slice(0,19) + '|' + traceOf(r));
+    let byFullKey = groupBy(r => historyRecordKey(r));
+    let removable = findDuplicateRecordGroups().reduce((s,g) => s + removableCopies(g).length, 0);
+    let lines = [];
+    lines.push('Records on this phone: ' + historyRecords.length);
+    lines.push('Groups by second+trace: ' + bySecondTrace.length);
+    lines.push('Groups by full key (second+trace+result+error): ' + byFullKey.length);
+    lines.push('Removable copies under repair rule: ' + removable);
+    let sample = bySecondTrace[0];
+    if(sample){
+        lines.push('--- Sample pair (second+trace group) ---');
+        sample.slice(0,3).forEach((r,i) => {
+            lines.push('Copy ' + (i+1) + ': ts=' + r.timestamp + ' result=' + r.result + ' raw=' + (r.rawScanData ? r.rawScanData.length + ' chars' : 'NONE') + ' restored=' + !!r.restored);
+            lines.push('  err=' + JSON.stringify(String(r.errorReason||'').slice(0,80)));
+            lines.push('  key=' + historyRecordKey(r));
+        });
+        if(sample.length > 1){
+            let a = sample[0], b = sample[1];
+            lines.push('Keys equal: ' + (historyRecordKey(a) === historyRecordKey(b)));
+            lines.push('Second equal: ' + (String(a.timestamp).slice(0,19) === String(b.timestamp).slice(0,19)) + ' | Trace equal: ' + (traceOf(a) === traceOf(b)) + ' | Result equal: ' + (a.result === b.result) + ' | Error equal: ' + ((a.errorReason||'') === (b.errorReason||'')));
+        }
+    } else {
+        lines.push('No second+trace groups at all.');
+        let r0 = historyRecords[0];
+        if(r0) lines.push('First record: ts=' + r0.timestamp + ' trace=' + traceOf(r0) + ' result=' + r0.result + ' raw=' + (r0.rawScanData ? r0.rawScanData.length + ' chars' : 'NONE'));
+    }
+    el.style.display = '';
+    el.textContent = lines.join('\n');
 }
 
 function restoreHistoryBackup(){
