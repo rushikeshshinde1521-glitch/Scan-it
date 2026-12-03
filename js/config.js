@@ -33,6 +33,7 @@ function normalizeDunsInput(v){v=String(v||'').trim().toUpperCase().replace(/\s+
 function validDunsFormat(v){return /^\d{9}$/.test(v);}
 
 const HISTORY_KEY = 'gmscanpro_history';
+const HISTORY_BACKUP_KEY = 'gmscanpro_history_backup';
 
 const SETTINGS_KEY = 'gmscanpro_settings';
 

@@ -48,12 +48,176 @@ function saveHistory(result,raw,errorReason,assemblies){
 }
 
 function clearHistory(){
-    if(confirm('Clear all stored validation history?')){
+    if(!historyRecords.length){ showToast('History is already empty.'); return; }
+    if(confirm('Clear all ' + historyRecords.length + ' stored scans?\n\nA backup snapshot will be saved on this phone first — you can restore it anytime from the History tab.')){
+        // v17.6 safeguard: never destroy history without a restorable snapshot.
+        try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
         historyRecords = [];
         persistHistory();
         updateHistoryCount();
-        showToast('History cleared.');
+        renderHistoryTab();
+        showToast('History cleared. Backup snapshot saved.');
     }
+}
+
+function readHistoryBackup(){
+    try {
+        let b = JSON.parse(localStorage.getItem(HISTORY_BACKUP_KEY) || 'null');
+        return (b && Array.isArray(b.records)) ? b : null;
+    } catch(e){ return null; }
+}
+
+function refreshBackupButton(){
+    let btn = document.getElementById('restoreBackupBtn');
+    if(!btn) return;
+    let b = readHistoryBackup();
+    if(b && b.records.length){
+        btn.style.display = '';
+        btn.textContent = 'Restore Backup (' + b.records.length + ')';
+    } else {
+        btn.style.display = 'none';
+    }
+}
+
+// Merge restored records into history without duplicating scans already present.
+// Identity of a scan = its timestamp + first trace code.
+function mergeHistoryRecords(incoming){
+    let keyOf = r => {
+        let t = '';
+        try { t = (r.assemblies.find(a=>a.type==='Final') || r.assemblies[0] || {}).trace || ''; } catch(e){}
+        return (r.timestamp || '') + '|' + t;
+    };
+    let seen = {};
+    historyRecords.forEach(r => { seen[keyOf(r)] = true; });
+    let added = 0, skipped = 0;
+    incoming.forEach(r => {
+        if(!r || !r.timestamp || !Array.isArray(r.assemblies) || !r.assemblies.length){ skipped++; return; }
+        let k = keyOf(r);
+        if(seen[k]){ skipped++; return; }
+        seen[k] = true;
+        historyRecords.push(r);
+        added++;
+    });
+    historyRecords.sort((a,b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    persistHistory();
+    updateHistoryCount();
+    renderHistoryTab();
+    return {added:added, skipped:skipped};
+}
+
+function restoreHistoryBackup(){
+    let b = readHistoryBackup();
+    if(!b || !b.records.length){ showToast('No backup snapshot on this phone.'); refreshBackupButton(); return; }
+    let res = mergeHistoryRecords(b.records);
+    showToast('Restored ' + res.added + ' scans from backup' + (res.skipped ? ' (' + res.skipped + ' already present)' : '') + '.');
+    refreshBackupButton();
+}
+
+/* ---------- CSV import (history recovery) ---------- */
+
+// Small CSV parser: handles quoted fields, embedded commas/quotes/newlines.
+function parseCsvText(text){
+    let rows = [], row = [], field = '', inQuotes = false;
+    text = String(text || '').replace(/^\uFEFF/, '');
+    for(let i=0;i<text.length;i++){
+        let ch = text[i];
+        if(inQuotes){
+            if(ch === '"'){
+                if(text[i+1] === '"'){ field += '"'; i++; }
+                else inQuotes = false;
+            } else field += ch;
+        } else if(ch === '"'){ inQuotes = true; }
+        else if(ch === ','){ row.push(field); field = ''; }
+        else if(ch === '\n' || ch === '\r'){
+            if(ch === '\r' && text[i+1] === '\n') i++;
+            row.push(field); field = '';
+            if(row.length > 1 || row[0] !== '') rows.push(row);
+            row = [];
+        } else field += ch;
+    }
+    if(field !== '' || row.length){ row.push(field); if(row.length > 1 || row[0] !== '') rows.push(row); }
+    return rows;
+}
+
+// Rebuild history records from a GM Scan Pro CSV export (current Date/Time
+// columns or the older single Timestamp column). Raw scan text is not in the
+// CSV, so restored records carry assemblies + result only — enough for the
+// history list, exports, and duplicate checks.
+function recordsFromCsv(text){
+    let rows = parseCsvText(text);
+    if(rows.length < 2) return [];
+    let head = rows[0].map(h => String(h).trim());
+    let col = name => head.indexOf(name);
+    let iDate = col('Date'), iTime = col('Time'), iTs = col('Timestamp');
+    let iRes = col('Result'), iErr = col('ErrorReason');
+    if(iRes < 0 || (iTs < 0 && (iDate < 0 || iTime < 0))) return [];
+    let finals = [], converters = [];
+    head.forEach((h,idx) => {
+        let mf = /^Final(\d+)_(VPPS|Part|Trace)$/.exec(h);
+        let mc = /^Converter(\d+)_(VPPS|Part|Trace)$/.exec(h);
+        if(mf){ (finals[+mf[1]] = finals[+mf[1]] || {})[mf[2].toLowerCase()] = idx; }
+        if(mc){ (converters[+mc[1]] = converters[+mc[1]] || {})[mc[2].toLowerCase()] = idx; }
+    });
+    let duns = '';
+    try { duns = expectedDuns(); } catch(e){}
+    let out = [];
+    for(let r=1;r<rows.length;r++){
+        let cells = rows[r];
+        let ts = '';
+        if(iTs >= 0){
+            let d = new Date(cells[iTs]);
+            if(!isNaN(d.getTime())) ts = d.toISOString();
+        } else {
+            let dm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(cells[iDate]||'').trim());
+            let tm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(cells[iTime]||'').trim());
+            if(dm && tm){
+                let d = new Date(+dm[3], +dm[1]-1, +dm[2], +tm[1], +tm[2], +(tm[3]||0));
+                if(!isNaN(d.getTime())) ts = d.toISOString();
+            }
+        }
+        if(!ts) continue;
+        let assemblies = [];
+        let addGroup = (group, type) => {
+            group.forEach(g => {
+                if(!g) return;
+                let part = g.part != null ? String(cells[g.part]||'') : '';
+                let trace = g.trace != null ? String(cells[g.trace]||'') : '';
+                let vpps = g.vpps != null ? String(cells[g.vpps]||'') : '';
+                if(part || trace) assemblies.push({type:type, vpps:vpps, part:part, trace:trace, duns:duns});
+            });
+        };
+        addGroup(finals, 'Final');
+        addGroup(converters, 'Converter');
+        if(!assemblies.length) continue;
+        out.push({
+            timestamp: ts,
+            result: String(cells[iRes]||'').trim().toUpperCase() === 'FAIL' ? 'FAIL' : 'PASS',
+            errorReason: iErr >= 0 ? String(cells[iErr]||'') : '',
+            assemblies: assemblies,
+            rawScanData: '',
+            restored: true
+        });
+    }
+    return out;
+}
+
+function importHistoryCsv(input){
+    let file = input && input.files && input.files[0];
+    if(!file) return;
+    let reader = new FileReader();
+    reader.onload = function(){
+        try {
+            let recs = recordsFromCsv(String(reader.result || ''));
+            if(!recs.length){ showToast('No scan records found in that CSV.'); return; }
+            let res = mergeHistoryRecords(recs);
+            showToast('Imported ' + res.added + ' scans' + (res.skipped ? ' (' + res.skipped + ' already present)' : '') + '. Duplicate checks now cover them.');
+        } catch(e){
+            showToast('Could not read that CSV file.');
+        }
+        input.value = '';
+    };
+    reader.onerror = function(){ showToast('Could not read that CSV file.'); input.value = ''; };
+    reader.readAsText(file);
 }
 
 function exportHistoryCsv(){
@@ -119,7 +283,7 @@ function openHistoryModal(){
                     <span class="${badgeClass}">${rec.result}</span>
                 </div>
                 ${rec.errorReason ? `<div class="history-reason">${rec.errorReason}</div>` : `<div style="font-size:0.85rem;color:var(--green);font-weight:600;margin-top:4px;">GMW 15862 Compliant &bull; All checks passed</div>`}
-                <div class="history-raw">${escapeHtml(rec.rawScanData || '')}</div>
+                <div class="history-raw">${escapeHtml(rec.rawScanData || (rec.restored ? '(restored from CSV — raw scan text was not in the export)' : ''))}</div>
             </div>`;
         });
         body.innerHTML = h;
@@ -166,12 +330,12 @@ function historyListHtml(){
     let isPass=rec.result==='PASS';
     h+='<div class="history-item"><div class="history-item-header"><span><b>#'+(historyRecords.length-idx)+'</b> &bull; '+escapeHtml(formatHistoryTime(rec.timestamp))+'</span><span class="'+(isPass?'badge-pass':'badge-fail')+'">'+rec.result+'</span></div>'
       +(rec.errorReason?'<div class="history-reason">'+escapeHtml(rec.errorReason)+'</div>':'<div style="font-size:.85rem;color:var(--green);font-weight:600;margin-top:4px;">GMW 15862 Compliant &bull; All checks passed</div>')
-      +'<div class="history-raw">'+escapeHtml(rec.rawScanData||'')+'</div></div>';
+      +'<div class="history-raw">'+escapeHtml(rec.rawScanData||(rec.restored?'(restored from CSV — raw scan text was not in the export)':''))+'</div></div>';
   });
   return h;
 }
 
-function renderHistoryTab(){ let b=document.getElementById('historyTabBody'); if(b) b.innerHTML=historyListHtml(); }
+function renderHistoryTab(){ let b=document.getElementById('historyTabBody'); if(b) b.innerHTML=historyListHtml(); refreshBackupButton(); }
 
 /* ---------- settings UI ---------- */
 
