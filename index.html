@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
 
-<link rel="stylesheet" href="css/app.css?v=31">
+<link rel="stylesheet" href="css/app.css?v=32">
 <script src="vendor/zxing_reader.js"></script>
-<script src="js/engine-boot.js?v=31"></script>
+<script src="js/engine-boot.js?v=32"></script>
 </head>
 <body data-tab="scan">
 <div class="update-banner" id="updateBanner"><span>New version available</span><button id="updateBtn">Update</button></div>
@@ -257,6 +257,25 @@ X-API-Key: (your key, if set)
   </div>
 </div>
 
+<!-- PIN MODAL: supervisor gate for clearing history (v17.7) -->
+<div id="pinModal" class="modal-overlay" onclick="handlePinModalClick(event)">
+  <div class="modal-content" style="max-width:340px;">
+    <div class="modal-header">
+      <h3><span style="font-size:1.2rem;">🔒</span> Supervisor PIN</h3>
+      <button class="modal-close-btn" onclick="closePinModal()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" style="text-align:center;">
+      <p style="margin:0 0 12px;color:var(--muted);font-size:0.92rem;">Enter the PIN to clear scan history.<br>Operators: ask your supervisor.</p>
+      <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" style="width:160px;text-align:center;font-size:1.3rem;letter-spacing:0.3em;padding:10px;" onkeydown="if(event.key==='Enter') submitClearPin()">
+      <div id="pinError" style="min-height:1.2em;margin-top:8px;color:var(--brand);font-size:0.88rem;"></div>
+      <div class="row2" style="margin-top:10px;">
+        <button onclick="closePinModal()">Cancel</button>
+        <button onclick="submitClearPin()">Unlock</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- HELP MODAL -->
 <div id="helpModal" class="modal-overlay" onclick="handleHelpModalClick(event)">
   <div class="modal-content" style="max-width:520px;text-align:left;">
@@ -274,18 +293,19 @@ X-API-Key: (your key, if set)
       <div class="gblk"><b>2. Assembly Counts.</b><br>Set how many Final (FA) and Sub-Assembly (SA) scans each label contains. FA scans are validated first.</div>
       <div class="gblk"><b>3. Manual Rules.</b><br>Toggle to enter expected Part Numbers &amp; VPPS prefixes for exact-match verification.</div>
       <div class="gblk"><b>4. Install.</b><br>Tap Share ➔ "Add to Home Screen" for a full-screen, offline PWA experience.</div>
+      <div class="gblk"><b>5. History Protection.</b><br>Clearing scan history needs the supervisor PIN. Even then, a backup snapshot is saved first and can be restored from the History tab. Export a CSV regularly to keep an off-phone copy.</div>
     </div>
   </div>
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="js/config.js?v=31"></script>
-<script src="js/utils.js?v=31"></script>
-<script src="js/dpm.js?v=31"></script>
-<script src="js/parser.js?v=31"></script>
-<script src="js/scanner.js?v=31"></script>
-<script src="js/history.js?v=31"></script>
-<script src="js/settings.js?v=31"></script>
-<script src="js/ui.js?v=31"></script>
+<script src="js/config.js?v=32"></script>
+<script src="js/utils.js?v=32"></script>
+<script src="js/dpm.js?v=32"></script>
+<script src="js/parser.js?v=32"></script>
+<script src="js/scanner.js?v=32"></script>
+<script src="js/history.js?v=32"></script>
+<script src="js/settings.js?v=32"></script>
+<script src="js/ui.js?v=32"></script>
 </body>
 </html>
