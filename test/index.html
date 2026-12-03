@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
 
-<link rel="stylesheet" href="css/app.css?v=34">
+<link rel="stylesheet" href="css/app.css?v=35">
 <script src="vendor/zxing_reader.js"></script>
-<script src="js/engine-boot.js?v=34"></script>
+<script src="js/engine-boot.js?v=35"></script>
 </head>
 <body data-tab="scan">
 <div class="update-banner" id="updateBanner"><span>New version available</span><button id="updateBtn">Update</button></div>
@@ -105,7 +105,9 @@
       </div>
       <div class="row2" style="margin-top:0;margin-bottom:12px;">
         <button onclick="removeDuplicateRecords()">Remove Duplicates</button>
+        <button onclick="diagnoseDuplicates()">Diagnose Duplicates</button>
       </div>
+      <pre id="dupDiagnosis" style="display:none;white-space:pre-wrap;word-break:break-word;font-size:.78rem;background:var(--line-soft);border-radius:8px;padding:10px;margin:0 0 12px;"></pre>
       <input type="file" id="csvImportFile" accept=".csv,text/csv" style="display:none;" onchange="importHistoryCsv(this)">
       <div id="storageMeter" style="margin-bottom:12px;"></div>
       <div id="historyTabBody" class="history-list"></div>
@@ -303,13 +305,13 @@ X-API-Key: (your key, if set)
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="js/config.js?v=34"></script>
-<script src="js/utils.js?v=34"></script>
-<script src="js/dpm.js?v=34"></script>
-<script src="js/parser.js?v=34"></script>
-<script src="js/scanner.js?v=34"></script>
-<script src="js/history.js?v=34"></script>
-<script src="js/settings.js?v=34"></script>
-<script src="js/ui.js?v=34"></script>
+<script src="js/config.js?v=35"></script>
+<script src="js/utils.js?v=35"></script>
+<script src="js/dpm.js?v=35"></script>
+<script src="js/parser.js?v=35"></script>
+<script src="js/scanner.js?v=35"></script>
+<script src="js/history.js?v=35"></script>
+<script src="js/settings.js?v=35"></script>
+<script src="js/ui.js?v=35"></script>
 </body>
 </html>

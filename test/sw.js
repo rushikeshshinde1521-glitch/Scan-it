@@ -1,7 +1,7 @@
 /* GM Scan Pro - Service Worker
    Caches the app shell so the PWA works fully offline.
    Bump CACHE_NAME on every release so devices pick up the new files. */
-const CACHE_NAME = 'gm-scan-pro-test-3';
+const CACHE_NAME = 'gm-scan-pro-test-4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,16 +9,16 @@ const APP_SHELL = [
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
-  './css/app.css?v=34',
-  './js/engine-boot.js?v=34',
-  './js/config.js?v=34',
-  './js/utils.js?v=34',
-  './js/dpm.js?v=34',
-  './js/parser.js?v=34',
-  './js/scanner.js?v=34',
-  './js/history.js?v=34',
-  './js/settings.js?v=34',
-  './js/ui.js?v=34',
+  './css/app.css?v=35',
+  './js/engine-boot.js?v=35',
+  './js/config.js?v=35',
+  './js/utils.js?v=35',
+  './js/dpm.js?v=35',
+  './js/parser.js?v=35',
+  './js/scanner.js?v=35',
+  './js/history.js?v=35',
+  './js/settings.js?v=35',
+  './js/ui.js?v=35',
   './vendor/zxing_reader.js',
   './vendor/zxing_reader.wasm'
 ];
