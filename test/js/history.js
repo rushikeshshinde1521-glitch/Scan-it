@@ -187,13 +187,15 @@ function refreshBackupButton(){
 }
 
 // Identity of a scan for de-duplication: timestamp to the SECOND + first
-// trace code. Second precision matters: live records carry milliseconds,
-// CSV exports carry whole seconds — comparing full timestamps would treat
-// the same scan as two different records (the v17.6 doubling bug).
+// trace code + result + error reason. Second precision matters: live records
+// carry milliseconds, CSV exports carry whole seconds — comparing full
+// timestamps would treat the same scan as two different records (the v17.6
+// doubling bug). Result + error reason are included so a PASS and a FAIL
+// from a same-second double-scan can never be mistaken for copies.
 function historyRecordKey(r){
     let t = '';
     try { t = (r.assemblies.find(a=>a.type==='Final') || r.assemblies[0] || {}).trace || ''; } catch(e){}
-    return String(r.timestamp || '').slice(0, 19) + '|' + t;
+    return String(r.timestamp || '').slice(0, 19) + '|' + t + '|' + (r.result || '') + '|' + (r.errorReason || '');
 }
 
 // Merge restored records into history without duplicating scans already present.
@@ -218,34 +220,40 @@ function mergeHistoryRecords(incoming){
 
 /* ---------- duplicate-record repair ---------- */
 
-// Find records that are the same scan stored twice (e.g. a CSV import that
-// landed on top of existing live records). Returns the groups with >1 copy.
+// Find scans stored more than once (e.g. a CSV import that landed on top of
+// existing live records). A genuine duplicate FINDING — a later scan that
+// FAILed because its trace was seen before — has its own timestamp, result
+// and error text, so it never groups with the original scan and is never
+// removed. Within a group, live records (carrying raw scan text) are always
+// kept; only imported copies are removable.
 function findDuplicateRecordGroups(){
     let groups = {};
     historyRecords.forEach(r => {
         let k = historyRecordKey(r);
         (groups[k] = groups[k] || []).push(r);
     });
-    return Object.values(groups).filter(g => g.length > 1);
+    return Object.values(groups).filter(g => removableCopies(g).length > 0);
+}
+
+// Which records in a same-scan group may be removed: imported copies when a
+// live original exists; extra copies when only imported copies exist. Live
+// records are never removable.
+function removableCopies(group){
+    let live = group.filter(r => r.rawScanData);
+    if(live.length >= 1) return group.filter(r => !r.rawScanData);
+    return group.slice(1);
 }
 
 function removeDuplicateRecords(){
     let dupGroups = findDuplicateRecordGroups();
     if(!dupGroups.length){ showToast('No duplicate records found.'); return; }
-    let removeCount = dupGroups.reduce((s,g) => s + g.length - 1, 0);
+    let removeCount = dupGroups.reduce((s,g) => s + removableCopies(g).length, 0);
     openPinModal(function(){
-        if(!confirm('Remove ' + removeCount + ' duplicate records?\n\nEach duplicated scan keeps its original record (with raw scan text). A backup snapshot will be saved first.')) return;
+        if(!confirm('Remove ' + removeCount + ' duplicate records?\n\nOnly exact copies of the same scan are removed — every genuine scan stays, including scans that found duplicates. A backup snapshot will be saved first.')) return;
         try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
-        let kept = {};
-        let cleaned = [];
-        historyRecords.forEach(r => {
-            let k = historyRecordKey(r);
-            if(!(k in kept)){ kept[k] = cleaned.length; cleaned.push(r); return; }
-            // Same scan seen again: prefer the copy carrying raw scan text.
-            let idx = kept[k];
-            if(!cleaned[idx].rawScanData && r.rawScanData) cleaned[idx] = r;
-        });
-        historyRecords = cleaned;
+        let toRemove = new Set();
+        dupGroups.forEach(g => removableCopies(g).forEach(r => toRemove.add(r)));
+        historyRecords = historyRecords.filter(r => !toRemove.has(r));
         persistHistory();
         updateHistoryCount();
         renderHistoryTab();
