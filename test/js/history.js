@@ -100,18 +100,24 @@ function saveHistory(result,raw,errorReason,assemblies){
 /* ---------- PIN-gated history clear (v17.7) ---------- */
 
 let pinAttempts = 0;
+let pinSuccessAction = null;
 
 function clearHistory(){
     if(!historyRecords.length){ showToast('History is already empty.'); return; }
-    openPinModal();
+    openPinModal(doClearHistory, 'Supervisor PIN', 'Enter the PIN to clear scan history.<br>Operators: ask your supervisor.');
 }
 
-function openPinModal(){
+function openPinModal(onSuccess, title, message){
     pinAttempts = 0;
+    pinSuccessAction = (typeof onSuccess === 'function') ? onSuccess : null;
     let m = document.getElementById('pinModal');
     let input = document.getElementById('pinInput');
     let err = document.getElementById('pinError');
+    let titleEl = document.getElementById('pinTitle');
+    let msgEl = document.getElementById('pinMessage');
     if(!m) return;
+    if(titleEl) titleEl.innerHTML = '<span style="font-size:1.2rem;">🔒</span> ' + escapeHtml(title || 'Supervisor PIN');
+    if(msgEl) msgEl.innerHTML = message || 'Enter the supervisor PIN.';
     if(input) input.value = '';
     if(err) err.textContent = '';
     m.classList.add('open');
@@ -119,6 +125,7 @@ function openPinModal(){
 }
 
 function closePinModal(){
+    pinSuccessAction = null;
     let m = document.getElementById('pinModal');
     if(m) m.classList.remove('open');
 }
@@ -127,13 +134,14 @@ function handlePinModalClick(event){
     if(event.target && event.target.id === 'pinModal') closePinModal();
 }
 
-function submitClearPin(){
+function submitPin(){
     let input = document.getElementById('pinInput');
     let err = document.getElementById('pinError');
     let entered = input ? String(input.value || '').trim() : '';
     if(entered === CLEAR_HISTORY_PIN){
+        let action = pinSuccessAction;
         closePinModal();
-        doClearHistory();
+        if(action) action();
         return;
     }
     pinAttempts++;
@@ -178,20 +186,24 @@ function refreshBackupButton(){
     }
 }
 
+// Identity of a scan for de-duplication: timestamp to the SECOND + first
+// trace code. Second precision matters: live records carry milliseconds,
+// CSV exports carry whole seconds — comparing full timestamps would treat
+// the same scan as two different records (the v17.6 doubling bug).
+function historyRecordKey(r){
+    let t = '';
+    try { t = (r.assemblies.find(a=>a.type==='Final') || r.assemblies[0] || {}).trace || ''; } catch(e){}
+    return String(r.timestamp || '').slice(0, 19) + '|' + t;
+}
+
 // Merge restored records into history without duplicating scans already present.
-// Identity of a scan = its timestamp + first trace code.
 function mergeHistoryRecords(incoming){
-    let keyOf = r => {
-        let t = '';
-        try { t = (r.assemblies.find(a=>a.type==='Final') || r.assemblies[0] || {}).trace || ''; } catch(e){}
-        return (r.timestamp || '') + '|' + t;
-    };
     let seen = {};
-    historyRecords.forEach(r => { seen[keyOf(r)] = true; });
+    historyRecords.forEach(r => { seen[historyRecordKey(r)] = true; });
     let added = 0, skipped = 0;
     incoming.forEach(r => {
         if(!r || !r.timestamp || !Array.isArray(r.assemblies) || !r.assemblies.length){ skipped++; return; }
-        let k = keyOf(r);
+        let k = historyRecordKey(r);
         if(seen[k]){ skipped++; return; }
         seen[k] = true;
         historyRecords.push(r);
@@ -202,6 +214,43 @@ function mergeHistoryRecords(incoming){
     updateHistoryCount();
     renderHistoryTab();
     return {added:added, skipped:skipped};
+}
+
+/* ---------- duplicate-record repair ---------- */
+
+// Find records that are the same scan stored twice (e.g. a CSV import that
+// landed on top of existing live records). Returns the groups with >1 copy.
+function findDuplicateRecordGroups(){
+    let groups = {};
+    historyRecords.forEach(r => {
+        let k = historyRecordKey(r);
+        (groups[k] = groups[k] || []).push(r);
+    });
+    return Object.values(groups).filter(g => g.length > 1);
+}
+
+function removeDuplicateRecords(){
+    let dupGroups = findDuplicateRecordGroups();
+    if(!dupGroups.length){ showToast('No duplicate records found.'); return; }
+    let removeCount = dupGroups.reduce((s,g) => s + g.length - 1, 0);
+    openPinModal(function(){
+        if(!confirm('Remove ' + removeCount + ' duplicate records?\n\nEach duplicated scan keeps its original record (with raw scan text). A backup snapshot will be saved first.')) return;
+        try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
+        let kept = {};
+        let cleaned = [];
+        historyRecords.forEach(r => {
+            let k = historyRecordKey(r);
+            if(!(k in kept)){ kept[k] = cleaned.length; cleaned.push(r); return; }
+            // Same scan seen again: prefer the copy carrying raw scan text.
+            let idx = kept[k];
+            if(!cleaned[idx].rawScanData && r.rawScanData) cleaned[idx] = r;
+        });
+        historyRecords = cleaned;
+        persistHistory();
+        updateHistoryCount();
+        renderHistoryTab();
+        showToast('Removed ' + removeCount + ' duplicates. ' + historyRecords.length + ' scans remain.');
+    }, 'Supervisor PIN', 'Enter the PIN to remove ' + removeCount + ' duplicate records.');
 }
 
 function restoreHistoryBackup(){
