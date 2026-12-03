@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
 
-<link rel="stylesheet" href="css/app.css?v=30">
+<link rel="stylesheet" href="css/app.css?v=31">
 <script src="vendor/zxing_reader.js"></script>
-<script src="js/engine-boot.js?v=30"></script>
+<script src="js/engine-boot.js?v=31"></script>
 </head>
 <body data-tab="scan">
 <div class="update-banner" id="updateBanner"><span>New version available</span><button id="updateBtn">Update</button></div>
@@ -99,6 +99,11 @@
         <button onclick="exportHistoryCsv()">Export CSV</button>
         <button class="danger" onclick="clearHistory()">Clear History</button>
       </div>
+      <div class="row2" style="margin-top:0;margin-bottom:12px;">
+        <button onclick="document.getElementById('csvImportFile').click()">Import CSV</button>
+        <button id="restoreBackupBtn" style="display:none;" onclick="restoreHistoryBackup()">Restore Backup</button>
+      </div>
+      <input type="file" id="csvImportFile" accept=".csv,text/csv" style="display:none;" onchange="importHistoryCsv(this)">
       <div id="historyTabBody" class="history-list"></div>
     </div>
   </section>
@@ -274,13 +279,13 @@ X-API-Key: (your key, if set)
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="js/config.js?v=30"></script>
-<script src="js/utils.js?v=30"></script>
-<script src="js/dpm.js?v=30"></script>
-<script src="js/parser.js?v=30"></script>
-<script src="js/scanner.js?v=30"></script>
-<script src="js/history.js?v=30"></script>
-<script src="js/settings.js?v=30"></script>
-<script src="js/ui.js?v=30"></script>
+<script src="js/config.js?v=31"></script>
+<script src="js/utils.js?v=31"></script>
+<script src="js/dpm.js?v=31"></script>
+<script src="js/parser.js?v=31"></script>
+<script src="js/scanner.js?v=31"></script>
+<script src="js/history.js?v=31"></script>
+<script src="js/settings.js?v=31"></script>
+<script src="js/ui.js?v=31"></script>
 </body>
 </html>
