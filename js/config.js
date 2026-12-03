@@ -34,6 +34,10 @@ function validDunsFormat(v){return /^\d{9}$/.test(v);}
 
 const HISTORY_KEY = 'gmscanpro_history';
 const HISTORY_BACKUP_KEY = 'gmscanpro_history_backup';
+// PIN required before history can be cleared (supervisor only).
+// This is a deterrent against accidental/casual clears, not strong security:
+// anyone who can read this file can see it. Change the value here to rotate it.
+const CLEAR_HISTORY_PIN = '2027';
 
 const SETTINGS_KEY = 'gmscanpro_settings';
 

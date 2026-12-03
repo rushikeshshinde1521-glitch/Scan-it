@@ -47,8 +47,57 @@ function saveHistory(result,raw,errorReason,assemblies){
     } catch(e) {}
 }
 
+/* ---------- PIN-gated history clear (v17.7) ---------- */
+
+let pinAttempts = 0;
+
 function clearHistory(){
     if(!historyRecords.length){ showToast('History is already empty.'); return; }
+    openPinModal();
+}
+
+function openPinModal(){
+    pinAttempts = 0;
+    let m = document.getElementById('pinModal');
+    let input = document.getElementById('pinInput');
+    let err = document.getElementById('pinError');
+    if(!m) return;
+    if(input) input.value = '';
+    if(err) err.textContent = '';
+    m.classList.add('open');
+    setTimeout(()=>{ if(input) input.focus(); }, 80);
+}
+
+function closePinModal(){
+    let m = document.getElementById('pinModal');
+    if(m) m.classList.remove('open');
+}
+
+function handlePinModalClick(event){
+    if(event.target && event.target.id === 'pinModal') closePinModal();
+}
+
+function submitClearPin(){
+    let input = document.getElementById('pinInput');
+    let err = document.getElementById('pinError');
+    let entered = input ? String(input.value || '').trim() : '';
+    if(entered === CLEAR_HISTORY_PIN){
+        closePinModal();
+        doClearHistory();
+        return;
+    }
+    pinAttempts++;
+    if(input) input.value = '';
+    if(pinAttempts >= 5){
+        closePinModal();
+        showToast('Too many incorrect PIN attempts.');
+        return;
+    }
+    if(err) err.textContent = 'Incorrect PIN. (' + pinAttempts + ' of 5 attempts)';
+    if(input) input.focus();
+}
+
+function doClearHistory(){
     if(confirm('Clear all ' + historyRecords.length + ' stored scans?\n\nA backup snapshot will be saved on this phone first — you can restore it anytime from the History tab.')){
         // v17.6 safeguard: never destroy history without a restorable snapshot.
         try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
