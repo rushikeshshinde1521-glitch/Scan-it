@@ -214,10 +214,14 @@ function runLabelValidation(){
             } else {
                 seenInScan[a.trace] = lbl;
             }
-            // (2) trace already seen in this device's history (first match is enough)
+            // (2) trace already PASSED in this device's history (first match is
+            // enough). Only PASS records count: a trace is "used" once a label
+            // with it has passed. FAIL records are rejected labels — they must
+            // not block the corrected label when it is rescanned. A trace can
+            // still pass at most once; any rescan of a passed trace flags here.
             let foundInHistory = false;
             historyRecords.forEach(h=>{
-                if(foundInHistory || !h.assemblies) return;
+                if(foundInHistory || !h.assemblies || h.result !== 'PASS') return;
                 h.assemblies.forEach(old=>{
                     if(!foundInHistory && old.trace === a.trace){
                         duplicateReasons.push('Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Previous Scan: ' + h.timestamp);
