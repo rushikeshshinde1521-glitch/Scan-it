@@ -29,35 +29,34 @@ function validateAndShow(){
 }
 
 // Tabular duplicity report for the FAIL screen: Date | Time | FA | SA
-// (trace codes only). Fits the phone width with no sideways scrolling —
-// extra duplicates scroll down inside the box. The highlighted trace is
-// the duplicate that was found; FA/SA show the previous scan's pairing.
+// (trace codes only). Top row is the current scan; below it, every earlier
+// scan containing a duplicated trace, newest first — scroll down for older
+// scans. Fits the phone width with no sideways scrolling. Highlighted
+// traces are the duplicates that were found.
 function buildDuplicateTableHtml(report){
-    if(!report || !report.length) return '';
+    if(!report || !report.rows || !report.rows.length) return '';
     let cellStyle = 'padding:6px 4px;border-bottom:1px solid #f3e2e2;vertical-align:top;word-break:break-all;';
-    let traceCell = (traces, matched) => traces.length ? traces.map(t => t === matched
+    let matched = report.matchedTraces || [];
+    let traceCell = traces => traces.length ? traces.map(t => matched.includes(t)
         ? '<span style="background:#ffebee;color:#b71c1c;font-weight:800;border-radius:4px;padding:0 2px;">' + escapeHtml(t) + '</span>'
         : escapeHtml(t)).join('<br>') : '—';
-    let hasWithinLabel = false;
-    let rows = report.map(f=>{
-        if(f.kind === 'within-label'){
-            hasWithinLabel = true;
-            let fa = f.types.includes('Final') ? [f.trace] : [];
-            let sa = f.types.includes('Converter') ? [f.trace] : [];
-            return '<tr><td style="' + cellStyle + '">—</td><td style="' + cellStyle + '">this label</td><td style="' + cellStyle + '">' + traceCell(fa, f.trace) + '</td><td style="' + cellStyle + '">' + traceCell(sa, f.trace) + '</td></tr>';
-        }
-        return '<tr><td style="' + cellStyle + '">' + escapeHtml(f.date) + '</td><td style="' + cellStyle + '">' + escapeHtml(f.time) + '</td><td style="' + cellStyle + '">' + traceCell(f.faTraces, f.matchedTrace) + '</td><td style="' + cellStyle + '">' + traceCell(f.saTraces, f.matchedTrace) + '</td></tr>';
+    let rows = report.rows.map(f=>{
+        let tag = f.kind === 'current'
+            ? '<div style="font-size:.62rem;font-weight:900;color:#b71c1c;">CURRENT</div>'
+            : '<div style="font-size:.62rem;font-weight:800;color:' + (f.result === 'PASS' ? '#2e7d32' : '#b71c1c') + ';">' + escapeHtml(f.result || '') + '</div>';
+        let rowStyle = f.kind === 'current' ? 'background:#fff8e1;font-weight:700;' : '';
+        return '<tr style="' + rowStyle + '"><td style="' + cellStyle + '">' + escapeHtml(f.date) + '</td><td style="' + cellStyle + '">' + escapeHtml(f.time) + tag + '</td><td style="' + cellStyle + '">' + traceCell(f.faTraces) + '</td><td style="' + cellStyle + '">' + traceCell(f.saTraces) + '</td></tr>';
     }).join('');
     let headStyle = 'padding:6px 4px;background:#ffebee;color:#900;font-weight:800;text-align:left;border-bottom:1px solid #ffcdd2;';
     return '<div style="text-align:left;margin-bottom:10px;">'
-        + '<div style="font-size:.8rem;font-weight:800;color:#900;margin-bottom:6px;">Duplicate traces — previous scans</div>'
+        + '<div style="font-size:.8rem;font-weight:800;color:#900;margin-bottom:6px;">Duplicate traces — all scans</div>'
         + '<div style="max-height:38vh;overflow-y:auto;overflow-x:hidden;border:1px solid #ffcdd2;border-radius:10px;background:#fff;">'
-        + '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:.72rem;font-family:ui-monospace,Menlo,Consolas,monospace;color:#222;">'
-        + '<colgroup><col style="width:21%"><col style="width:17%"><col style="width:31%"><col style="width:31%"></colgroup>'
+        + '<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:.7rem;font-family:ui-monospace,Menlo,Consolas,monospace;color:#222;">'
+        + '<colgroup><col style="width:23%"><col style="width:19%"><col style="width:29%"><col style="width:29%"></colgroup>'
         + '<thead><tr><th style="' + headStyle + '">Date</th><th style="' + headStyle + '">Time</th><th style="' + headStyle + '">FA</th><th style="' + headStyle + '">SA</th></tr></thead>'
         + '<tbody>' + rows + '</tbody></table></div>'
-        + '<div style="font-size:.72rem;color:#777;margin-top:5px;">Highlighted trace = duplicate found. FA / SA show the previous scan\'s traces.'
-        + (hasWithinLabel ? ' “this label” = same trace repeated within this label.' : '')
+        + '<div style="font-size:.72rem;color:#777;margin-top:5px;">Top row = this scan. Below: every earlier scan with the highlighted trace, newest first.'
+        + (report.hasWithinLabel ? ' The highlighted trace is also repeated within this label.' : '')
         + '</div></div>';
 }
 
@@ -234,15 +233,18 @@ function runLabelValidation(){
     lastScanAssemblies=assemblies;
 
     // Structured duplicate findings for the tabular report on the FAIL
-    // screen: one entry per duplicate, with the previous scan's local
-    // date/time and its FA + SA traces so the pairing is visible.
-    let duplicateReport = [];
+    // screen: the current scan on top, then every earlier scan containing
+    // a duplicated trace, newest first. Detection is unchanged — PASS-only
+    // history matching (plus within-label repeats) decides the FAIL; the
+    // report only displays the full occurrence history for those traces.
+    let duplicateReport = {matchedTraces: [], rows: [], hasWithinLabel: false};
     if(errs.length === 0 && document.getElementById('checkDup').checked){
         // v17.3: collect EVERY duplicate (Final + each Converter) so the FAIL
         // banner lists them all — never overwrite one duplicate with another.
         let duplicateReasons = [];
         let seenInScan = {};
         let inLabelOccurrences = {};
+        let matchedTraces = [];
         assemblies.forEach((a,i)=>{
             if(!a.trace) return;
             let lbl = a.type==='Final' ? 'Final Assembly' : ('Converter '+(i-(+faCountInput.value)+1));
@@ -250,6 +252,7 @@ function runLabelValidation(){
             // (1) same trace twice inside this one label
             if(seenInScan[a.trace]){
                 duplicateReasons.push('Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Same trace appears twice in this label (' + seenInScan[a.trace] + ' and ' + lbl + ')');
+                if(!matchedTraces.includes(a.trace)) matchedTraces.push(a.trace);
             } else {
                 seenInScan[a.trace] = lbl;
             }
@@ -265,24 +268,40 @@ function runLabelValidation(){
                     if(!foundInHistory && old.trace === a.trace){
                         let ft = formatLocalDateTime(h.timestamp);
                         duplicateReasons.push('Duplicate ' + lbl + ' Trace | ' + a.trace + ' | Previous Scan: ' + ft.date + ' ' + ft.time);
-                        duplicateReport.push({
-                            kind: 'history',
-                            matchedTrace: a.trace,
-                            date: ft.date,
-                            time: ft.time,
-                            faTraces: h.assemblies.filter(x=>x.type==='Final').map(x=>x.trace),
-                            saTraces: h.assemblies.filter(x=>x.type==='Converter').map(x=>x.trace)
-                        });
+                        if(!matchedTraces.includes(a.trace)) matchedTraces.push(a.trace);
                         foundInHistory = true;
                     }
                 });
             });
         });
-        Object.keys(inLabelOccurrences).forEach(trace=>{
-            if(inLabelOccurrences[trace].length > 1){
-                duplicateReport.push({kind:'within-label', trace:trace, types:inLabelOccurrences[trace]});
-            }
-        });
+        duplicateReport.hasWithinLabel = Object.keys(inLabelOccurrences).some(trace => inLabelOccurrences[trace].length > 1);
+        if(matchedTraces.length){
+            duplicateReport.matchedTraces = matchedTraces;
+            let nowFt = formatLocalDateTime(new Date().toISOString());
+            duplicateReport.rows.push({
+                kind: 'current',
+                date: nowFt.date,
+                time: nowFt.time,
+                faTraces: assemblies.filter(x=>x.type==='Final').map(x=>x.trace),
+                saTraces: assemblies.filter(x=>x.type==='Converter').map(x=>x.trace)
+            });
+            // Every earlier scan containing a duplicated trace (PASS and FAIL
+            // alike — display only), newest first.
+            historyRecords
+                .filter(h => h.assemblies && h.assemblies.some(old => matchedTraces.includes(old.trace)))
+                .sort((x,y) => String(y.timestamp).localeCompare(String(x.timestamp)))
+                .forEach(h=>{
+                    let ft = formatLocalDateTime(h.timestamp);
+                    duplicateReport.rows.push({
+                        kind: 'history',
+                        result: h.result,
+                        date: ft.date,
+                        time: ft.time,
+                        faTraces: h.assemblies.filter(x=>x.type==='Final').map(x=>x.trace),
+                        saTraces: h.assemblies.filter(x=>x.type==='Converter').map(x=>x.trace)
+                    });
+                });
+        }
         duplicateReasons.forEach(r=>errs.push(r));
     }
     let result = errs.length ? 'FAIL' : 'PASS';
@@ -338,12 +357,12 @@ function runLabelValidation(){
             resultBox.innerHTML = `<div class="fail" style="padding:22px 16px;border-radius:20px;text-align:center;box-shadow:0 4px 12px rgba(203,36,49,0.25);margin-bottom:10px;">
                 <div style="font-size:1.7rem;font-weight:900;margin-bottom:6px;">✕ FAIL</div>
                 <div style="font-size:1.05rem;font-weight:700;margin-bottom:8px;">NON-COMPLIANT LABEL</div>
-                ${duplicateReport.length ? buildDuplicateTableHtml(duplicateReport) : `<div style="font-size:0.92rem;font-weight:700;color:#900;background:#ffebee;padding:10px;border-radius:12px;margin-bottom:10px;">${errs.join('<br>')}</div>`}
+                ${duplicateReport.rows.length ? buildDuplicateTableHtml(duplicateReport) : `<div style="font-size:0.92rem;font-weight:700;color:#900;background:#ffebee;padding:10px;border-radius:12px;margin-bottom:10px;">${errs.join('<br>')}</div>`}
                 <div style="display:inline-block;background:#fff;color:#cb2431;padding:5px 14px;border-radius:20px;font-size:0.82rem;font-weight:800;">Scan Recorded (🕒 #${historyRecords.length})</div>
             </div>` + manualMatchHtml;
         }
     } else {
-        resultBox.innerHTML = (errs.length ? '<div class="fail"><b>✕ FAIL — NON-COMPLIANT</b><br>' + (duplicateReport.length ? 'Duplicate trace(s) found — see report below' : errs.join('<br>')) + '</div>' : '<div class="pass"><b>✓ PASS — 100% GMW 15862 COMPLIANT</b><br>All Assembly Rules &amp; Traces Verified</div>') + buildDuplicateTableHtml(duplicateReport) + manualMatchHtml + '<table><tr><th>Field</th><th>Value</th><th>Length</th><th>Status</th><th>Reason</th></tr>' + rows + '</table>';
+        resultBox.innerHTML = (errs.length ? '<div class="fail"><b>✕ FAIL — NON-COMPLIANT</b><br>' + (duplicateReport.rows.length ? 'Duplicate trace(s) found — see report below' : errs.join('<br>')) + '</div>' : '<div class="pass"><b>✓ PASS — 100% GMW 15862 COMPLIANT</b><br>All Assembly Rules &amp; Traces Verified</div>') + buildDuplicateTableHtml(duplicateReport) + manualMatchHtml + '<table><tr><th>Field</th><th>Value</th><th>Length</th><th>Status</th><th>Reason</th></tr>' + rows + '</table>';
     }
 }
 
