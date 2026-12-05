@@ -3,19 +3,19 @@
 <html><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GM Scan Pro TEST · GMW 15862</title>
+<title>GM Scan Pro · GMW 15862</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Scan TEST">
+<meta name="apple-mobile-web-app-title" content="GM Scan Pro">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#131313">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 
 
-<link rel="stylesheet" href="css/app.css?v=38">
+<link rel="stylesheet" href="css/app.css?v=39">
 <script src="vendor/zxing_reader.js"></script>
-<script src="js/engine-boot.js?v=38"></script>
+<script src="js/engine-boot.js?v=39"></script>
 </head>
 <body data-tab="scan">
 <div class="update-banner" id="updateBanner"><span>New version available</span><button id="updateBtn">Update</button></div>
@@ -40,6 +40,7 @@
 
   
   <section id="tab-scan" class="tabpage active">
+  <div id="dupStatusBanner" class="dup-banner off" role="status"></div>
   <div id="dpmModeBanner" style="display:none;margin:2px 2px 10px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(34,211,238,.14),rgba(37,99,235,.14));border:1px solid rgba(34,211,238,.45);font-size:.82rem;font-weight:700;color:var(--cyan2);">◉ DOT-PIN MODE — needle-etched marks on metal. For best results use <b>Photo</b> up close, and keep glare off the code.</div>
 <!-- Scan mode: visible segmented control for fast switching (v16.1) -->
   <div class="seg mode-seg">
@@ -70,7 +71,7 @@
           <div class="lbl">Final Assembly</div>
           <div class="stepper">
             <button type="button" onclick="stepVal('f',-1)">−</button>
-            <input id="f" type="number" inputmode="numeric" value="1" min="0" max="1000" onchange="buildExpectedRules()">
+            <input id="f" type="number" inputmode="numeric" value="1" min="0" max="1000" onchange="buildExpectedRules();persistSettings();">
             <button type="button" onclick="stepVal('f',1)">+</button>
           </div>
         </div>
@@ -78,7 +79,7 @@
           <div class="lbl">Converters</div>
           <div class="stepper">
             <button type="button" onclick="stepVal('c',-1)">−</button>
-            <input id="c" type="number" inputmode="numeric" value="1" min="0" max="1000" onchange="buildExpectedRules()">
+            <input id="c" type="number" inputmode="numeric" value="1" min="0" max="1000" onchange="buildExpectedRules();persistSettings();">
             <button type="button" onclick="stepVal('c',1)">+</button>
           </div>
         </div>
@@ -141,7 +142,7 @@
       <div class="card-title"><span class="num">⧉</span> Duplicate Check <small>local + server</small></div>
     <div class="toggle-row">
       <div class="toggle-txt"><div class="t">Duplicate Check</div><div class="s">Flag traces that already passed</div></div>
-      <label class="switch"><input type="checkbox" id="checkDup"><span class="track"></span><span class="thumb"></span></label>
+      <label class="switch"><input type="checkbox" id="checkDup" onchange="persistSettings();updateDupStatusBanner();"><span class="track"></span><span class="thumb"></span></label>
     </div>
 
 
@@ -305,13 +306,13 @@ X-API-Key: (your key, if set)
 </div>
 
 <div id="toast" class="toast"></div>
-<script src="js/config.js?v=38"></script>
-<script src="js/utils.js?v=38"></script>
-<script src="js/dpm.js?v=38"></script>
-<script src="js/parser.js?v=38"></script>
-<script src="js/scanner.js?v=38"></script>
-<script src="js/history.js?v=38"></script>
-<script src="js/settings.js?v=38"></script>
-<script src="js/ui.js?v=38"></script>
+<script src="js/config.js?v=39"></script>
+<script src="js/utils.js?v=39"></script>
+<script src="js/dpm.js?v=39"></script>
+<script src="js/parser.js?v=39"></script>
+<script src="js/scanner.js?v=39"></script>
+<script src="js/history.js?v=39"></script>
+<script src="js/settings.js?v=39"></script>
+<script src="js/ui.js?v=39"></script>
 </body>
 </html>
