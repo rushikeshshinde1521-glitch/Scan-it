@@ -99,10 +99,7 @@ const faCountInput=document.getElementById('f'),saCountInput=document.getElement
 /* Restore persisted history + form settings (survives app close/reload).
    Called once at startup from ui.js. */
 function restorePersistedState(){
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    if (raw) { const arr = JSON.parse(raw); if (Array.isArray(arr)) historyRecords = arr; }
-  } catch(e){}
+  // History loads via loadHistory() (IndexedDB with localStorage fallback).
   try {
     const st = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     // 2026-10-01: duplicate check now defaults to OFF. One-time reset of any
@@ -134,7 +131,7 @@ function persistSettings(){
 // Keep other open instances in sync (same app, not a fresh copy).
 
 window.addEventListener('storage', (e) => {
-  if (e.key === HISTORY_KEY) {
+  if (e.key === HISTORY_KEY && storageBackend === 'local') {
     try { const arr = JSON.parse(e.newValue||'[]'); if (Array.isArray(arr)) historyRecords = arr; updateHistoryCount(); } catch(err){}
   } else if (e.key === SETTINGS_KEY) {
     try {
@@ -303,6 +300,7 @@ function switchTab(name){
  * has loaded (scripts are at the end of <body>).
  * -------------------------------------------------------------------------- */
 restorePersistedState();
+loadHistory();
 buildExpectedRules();
 toggleExpected();
 updateHistoryCount();

@@ -11,6 +11,8 @@
  * ========================================================================== */
 
 function validateAndShow(){
+    if(typeof historyReady !== 'undefined' && !historyReady) return; // history still loading (v17.15)
+    if(typeof flushPendingBeforeValidation === 'function') flushPendingBeforeValidation();
     runLabelValidation();
     refreshServerDupStatus();
     // v16: verdict shows as a fullscreen takeover. Move #out into the modal
@@ -332,7 +334,7 @@ function runLabelValidation(){
     let errorReason = errs.length ? errs.join(' | ') : '';
     if(raw.trim() !== ''){
         // FIX: never let history-save abort validation before the result is shown.
-        try { saveHistory(result, raw, errorReason, assemblies); } catch(e){}
+        try { scheduleRecordSave(result, raw, errorReason, assemblies); } catch(e){}
     }
     let manualMatchHtml = '';
     if (document.getElementById('showExpected').checked) {
