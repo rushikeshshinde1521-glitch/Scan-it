@@ -33,6 +33,16 @@ function validateAndShow(){
 // scan containing a duplicated trace, newest first — scroll down for older
 // scans. Fits the phone width with no sideways scrolling. Highlighted
 // traces are the duplicates that were found.
+/* v17.12: visible warning on PASS verdicts rendered while the Duplicate
+   Check toggle is OFF, so a pass that skipped duplicate checking is never
+   mistaken for a fully checked pass. Display only; verdicts unchanged. */
+function dupOffNoteHtml(){
+    const cd = document.getElementById('checkDup');
+    return (cd && !cd.checked)
+        ? '<div class="dup-off-note">⚠ Duplicate check was OFF for this scan — duplicates were not checked</div>'
+        : '';
+}
+
 function buildDuplicateTableHtml(report){
     if(!report || !report.rows || !report.rows.length) return '';
     let cellStyle = 'padding:6px 4px;border-bottom:1px solid #f3e2e2;vertical-align:top;word-break:break-all;';
@@ -350,6 +360,7 @@ function runLabelValidation(){
             }).join('');
             resultBox.innerHTML = `<div class="pass" style="padding:28px 16px 20px;border-radius:20px;text-align:center;box-shadow:0 4px 12px rgba(30,126,52,0.25);margin-bottom:10px;">
                 <div style="font-size:2rem;font-weight:900;margin-bottom:12px;">✓ PASS</div>
+                ${dupOffNoteHtml()}
                 <div style="font-size:1.6rem;font-weight:800;font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all;line-height:1.5;letter-spacing:.02em;margin-bottom:6px;">${fa.trace || 'N/A'}</div>
                 <div style="max-height:32vh;overflow-y:auto;margin-top:8px;">${fullHtml}</div>
             </div>` + manualMatchHtml;
@@ -362,7 +373,7 @@ function runLabelValidation(){
             </div>` + manualMatchHtml;
         }
     } else {
-        resultBox.innerHTML = (errs.length ? '<div class="fail"><b>✕ FAIL — NON-COMPLIANT</b><br>' + (duplicateReport.rows.length ? 'Duplicate trace(s) found — see report below' : errs.join('<br>')) + '</div>' : '<div class="pass"><b>✓ PASS — 100% GMW 15862 COMPLIANT</b><br>All Assembly Rules &amp; Traces Verified</div>') + buildDuplicateTableHtml(duplicateReport) + manualMatchHtml + '<table><tr><th>Field</th><th>Value</th><th>Length</th><th>Status</th><th>Reason</th></tr>' + rows + '</table>';
+        resultBox.innerHTML = (errs.length ? '<div class="fail"><b>✕ FAIL — NON-COMPLIANT</b><br>' + (duplicateReport.rows.length ? 'Duplicate trace(s) found — see report below' : errs.join('<br>')) + '</div>' : '<div class="pass"><b>✓ PASS — 100% GMW 15862 COMPLIANT</b><br>All Assembly Rules &amp; Traces Verified' + dupOffNoteHtml() + '</div>') + buildDuplicateTableHtml(duplicateReport) + manualMatchHtml + '<table><tr><th>Field</th><th>Value</th><th>Length</th><th>Status</th><th>Reason</th></tr>' + rows + '</table>';
     }
 }
 
