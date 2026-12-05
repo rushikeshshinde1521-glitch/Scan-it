@@ -26,6 +26,23 @@ function toggleExpected(){
     } else {
         box.style.display = 'none';
     }
+    persistSettings();
+}
+
+/* v17.12: Scan-screen status banner for the Duplicate Check toggle.
+   Always visible so the checking state is auditable at a glance:
+   green when ON, red warning when OFF. Display only. */
+function updateDupStatusBanner(){
+    const b = document.getElementById('dupStatusBanner');
+    const cd = document.getElementById('checkDup');
+    if(!b || !cd) return;
+    if(cd.checked){
+        b.className = 'dup-banner on';
+        b.innerHTML = '✓ <b>Duplicate check: ON</b> — traces that already passed will be flagged.';
+    } else {
+        b.className = 'dup-banner off';
+        b.innerHTML = '⚠ <b>DUPLICATE CHECK IS OFF</b> — duplicate labels will NOT be caught. Go to <b>Settings</b> and turn ON “Flag traces that already passed”.';
+    }
 }
 
 function buildExpectedRules(){let h='';let f=+faCountInput.value,c=+saCountInput.value;for(let i=1;i<=f;i++)h+=`<div class="assembly-block"><div class="assembly-title">FA SCAN #${i} (FINAL ASSEMBLY)</div><label class="field"><span>Part #${i}</span><input id=fp${i} placeholder="e.g. 12345678"></label><label class="field"><span>VPPS #${i}</span><input id=fv${i} placeholder="e.g. 6060383620001"></label></div>`;for(let i=1;i<=c;i++)h+=`<div class="assembly-block"><div class="assembly-title">SA SCAN #${i} (SUB-ASSEMBLY / CONVERTER)</div><label class="field"><span>Part #${i}</span><input id=cp${i} placeholder="e.g. 12345678"></label><label class="field"><span>VPPS #${i}</span><input id=cv${i} placeholder="e.g. 6060383620001"></label></div>`;expectedRulesBox.innerHTML=h;}
@@ -58,6 +75,7 @@ function restorePersistedState(){
     if (sh) sh.checked = !!st.showExpected;
     if (cd) cd.checked = !!st.checkDup;
     try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(st)); }catch(e){}
+    updateDupStatusBanner();
   } catch(e){}
 }
 
@@ -84,6 +102,7 @@ window.addEventListener('storage', (e) => {
       if (typeof st.c === 'number') saCountInput.value = st.c;
       const sh = document.getElementById('showExpected'); if (sh) sh.checked = !!st.showExpected;
       const cd = document.getElementById('checkDup'); if (cd) cd.checked = !!st.checkDup;
+      updateDupStatusBanner();
       buildExpectedRules();
     } catch(err){}
   }
