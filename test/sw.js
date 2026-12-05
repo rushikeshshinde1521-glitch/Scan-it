@@ -38,7 +38,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.map((k) => {
         // v17: production — clean up ALL old caches (v15 shopfloor + v16 test builds).
         // Future v17.x updates only delete their own old v17 caches.
-        if (k !== CACHE_NAME && (k.indexOf('gm-scan-pro-v15') === 0 || k.indexOf('gm-scan-pro-v16') === 0 || k.indexOf('gm-scan-pro-test-9') === 0)) return caches.delete(k);
+        if (k !== CACHE_NAME && (k.indexOf('gm-scan-pro-v15') === 0 || k.indexOf('gm-scan-pro-v16') === 0 || k.indexOf('gm-scan-pro-test-8') === 0)) return caches.delete(k);
       })))
       .then(() => self.clients.claim())
   );
