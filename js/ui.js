@@ -27,22 +27,48 @@ function toggleExpected(){
         box.style.display = 'none';
     }
     persistSettings();
+    updateDupStatusBanner();
 }
 
-/* v17.12: Scan-screen status banner for the Duplicate Check toggle.
+/* v17.12/v17.14: Scan-screen status banner covering BOTH checks.
    Always visible so the checking state is auditable at a glance:
-   green when ON, red warning when OFF. Display only. */
+   - Duplicate check ON and Manual Rules ON with values set -> green
+     "Duplicity & Manual Rules: ON".
+   - Anything off (or Manual Rules ON with no values) -> red banner
+     naming exactly what is off.
+   Display only; checking logic and defaults unchanged. */
+function manualValuesSet(){
+    const f=+faCountInput.value, c=+saCountInput.value;
+    for(let i=1;i<=f;i++){ const p=document.getElementById('fp'+i), v=document.getElementById('fv'+i); if((p && p.value) || (v && v.value)) return true; }
+    for(let i=1;i<=c;i++){ const p=document.getElementById('cp'+i), v=document.getElementById('cv'+i); if((p && p.value) || (v && v.value)) return true; }
+    return false;
+}
 function updateDupStatusBanner(){
     const b = document.getElementById('dupStatusBanner');
     const cd = document.getElementById('checkDup');
-    if(!b || !cd) return;
-    if(cd.checked){
+    const sh = document.getElementById('showExpected');
+    if(!b || !cd || !sh) return;
+    const dupOn = cd.checked;
+    const manOn = sh.checked;
+    const manSet = manOn && manualValuesSet();
+    if(dupOn && manSet){
         b.className = 'dup-banner on';
-        b.innerHTML = '✓ <b>Duplicate check: ON</b> — traces that already passed will be flagged.';
-    } else {
-        b.className = 'dup-banner off';
-        b.innerHTML = '⚠ <b>DUPLICATE CHECK IS OFF</b> — duplicate labels will NOT be caught. Go to <b>Settings</b> and turn ON “Flag traces that already passed”.';
+        b.innerHTML = '✓ <b>Duplicity &amp; Manual Rules: ON</b> — duplicates and expected Part/VPPS will be checked.';
+        return;
     }
+    b.className = 'dup-banner off';
+    const dupLine = dupOn
+        ? '<div class="st-line st-on">✓ Duplicate check: ON</div>'
+        : '<div class="st-line st-off">⚠ <b>DUPLICATE CHECK IS OFF</b> — duplicate labels will NOT be caught. Settings → turn ON “Flag traces that already passed”.</div>';
+    let manLine;
+    if(manSet){
+        manLine = '<div class="st-line st-on">✓ Manual Rules: ON</div>';
+    } else if(manOn){
+        manLine = '<div class="st-line st-off">⚠ <b>Manual Rules ON but no expected values set</b> — manual rules will NOT be checked. Enter Part/VPPS values in Settings.</div>';
+    } else {
+        manLine = '<div class="st-line st-off">⚠ <b>MANUAL RULES IS OFF</b> — expected Part/VPPS will NOT be checked. Settings → turn Manual Rules ON.</div>';
+    }
+    b.innerHTML = dupLine + manLine;
 }
 
 /* v17.13: Manual Expected Rules values persist like every other setting.
@@ -59,7 +85,7 @@ function collectManualRules(){
   return out;
 }
 
-function buildExpectedRules(){let h='';let f=+faCountInput.value,c=+saCountInput.value;for(let i=1;i<=f;i++)h+=`<div class="assembly-block"><div class="assembly-title">FA SCAN #${i} (FINAL ASSEMBLY)</div><label class="field"><span>Part #${i}</span><input id=fp${i} placeholder="e.g. 12345678" onchange="persistSettings()"></label><label class="field"><span>VPPS #${i}</span><input id=fv${i} placeholder="e.g. 6060383620001" onchange="persistSettings()"></label></div>`;for(let i=1;i<=c;i++)h+=`<div class="assembly-block"><div class="assembly-title">SA SCAN #${i} (SUB-ASSEMBLY / CONVERTER)</div><label class="field"><span>Part #${i}</span><input id=cp${i} placeholder="e.g. 12345678" onchange="persistSettings()"></label><label class="field"><span>VPPS #${i}</span><input id=cv${i} placeholder="e.g. 6060383620001" onchange="persistSettings()"></label></div>`;expectedRulesBox.innerHTML=h;const saved=readManualRules();Object.keys(saved).forEach(k=>{const el=document.getElementById(k);if(el)el.value=saved[k];});}
+function buildExpectedRules(){let h='';let f=+faCountInput.value,c=+saCountInput.value;for(let i=1;i<=f;i++)h+=`<div class="assembly-block"><div class="assembly-title">FA SCAN #${i} (FINAL ASSEMBLY)</div><label class="field"><span>Part #${i}</span><input id=fp${i} placeholder="e.g. 12345678" oninput="persistSettings();updateDupStatusBanner();"></label><label class="field"><span>VPPS #${i}</span><input id=fv${i} placeholder="e.g. 6060383620001" oninput="persistSettings();updateDupStatusBanner();"></label></div>`;for(let i=1;i<=c;i++)h+=`<div class="assembly-block"><div class="assembly-title">SA SCAN #${i} (SUB-ASSEMBLY / CONVERTER)</div><label class="field"><span>Part #${i}</span><input id=cp${i} placeholder="e.g. 12345678" oninput="persistSettings();updateDupStatusBanner();"></label><label class="field"><span>VPPS #${i}</span><input id=cv${i} placeholder="e.g. 6060383620001" oninput="persistSettings();updateDupStatusBanner();"></label></div>`;expectedRulesBox.innerHTML=h;const saved=readManualRules();Object.keys(saved).forEach(k=>{const el=document.getElementById(k);if(el)el.value=saved[k];});updateDupStatusBanner();}
 
 function clearScan(){scanInput.value='';} function resetAll(){faCountInput.value=1;saCountInput.value=1;scanInput.value='';resultBox.innerHTML='';buildExpectedRules();}
 
