@@ -45,7 +45,21 @@ function updateDupStatusBanner(){
     }
 }
 
-function buildExpectedRules(){let h='';let f=+faCountInput.value,c=+saCountInput.value;for(let i=1;i<=f;i++)h+=`<div class="assembly-block"><div class="assembly-title">FA SCAN #${i} (FINAL ASSEMBLY)</div><label class="field"><span>Part #${i}</span><input id=fp${i} placeholder="e.g. 12345678"></label><label class="field"><span>VPPS #${i}</span><input id=fv${i} placeholder="e.g. 6060383620001"></label></div>`;for(let i=1;i<=c;i++)h+=`<div class="assembly-block"><div class="assembly-title">SA SCAN #${i} (SUB-ASSEMBLY / CONVERTER)</div><label class="field"><span>Part #${i}</span><input id=cp${i} placeholder="e.g. 12345678"></label><label class="field"><span>VPPS #${i}</span><input id=cv${i} placeholder="e.g. 6060383620001"></label></div>`;expectedRulesBox.innerHTML=h;}
+/* v17.13: Manual Expected Rules values persist like every other setting.
+   readManualRules returns the saved values; collectManualRules reads the
+   current input fields. persistSettings merges the two so values for
+   assembly indexes beyond the current counts are not lost. */
+function readManualRules(){
+  try{ const st=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}'); return (st && st.manualRules && typeof st.manualRules==='object') ? st.manualRules : {}; }catch(e){ return {}; }
+}
+function collectManualRules(){
+  const out={}; const f=+faCountInput.value, c=+saCountInput.value;
+  for(let i=1;i<=f;i++){ const p=document.getElementById('fp'+i), v=document.getElementById('fv'+i); if(p) out['fp'+i]=p.value; if(v) out['fv'+i]=v.value; }
+  for(let i=1;i<=c;i++){ const p=document.getElementById('cp'+i), v=document.getElementById('cv'+i); if(p) out['cp'+i]=p.value; if(v) out['cv'+i]=v.value; }
+  return out;
+}
+
+function buildExpectedRules(){let h='';let f=+faCountInput.value,c=+saCountInput.value;for(let i=1;i<=f;i++)h+=`<div class="assembly-block"><div class="assembly-title">FA SCAN #${i} (FINAL ASSEMBLY)</div><label class="field"><span>Part #${i}</span><input id=fp${i} placeholder="e.g. 12345678" onchange="persistSettings()"></label><label class="field"><span>VPPS #${i}</span><input id=fv${i} placeholder="e.g. 6060383620001" onchange="persistSettings()"></label></div>`;for(let i=1;i<=c;i++)h+=`<div class="assembly-block"><div class="assembly-title">SA SCAN #${i} (SUB-ASSEMBLY / CONVERTER)</div><label class="field"><span>Part #${i}</span><input id=cp${i} placeholder="e.g. 12345678" onchange="persistSettings()"></label><label class="field"><span>VPPS #${i}</span><input id=cv${i} placeholder="e.g. 6060383620001" onchange="persistSettings()"></label></div>`;expectedRulesBox.innerHTML=h;const saved=readManualRules();Object.keys(saved).forEach(k=>{const el=document.getElementById(k);if(el)el.value=saved[k];});}
 
 function clearScan(){scanInput.value='';} function resetAll(){faCountInput.value=1;saCountInput.value=1;scanInput.value='';resultBox.innerHTML='';buildExpectedRules();}
 
@@ -86,7 +100,8 @@ function persistSettings(){
       f: +faCountInput.value, c: +saCountInput.value,
       showExpected: !!document.getElementById('showExpected').checked,
       checkDup: !!document.getElementById('checkDup').checked,
-      dupOffMigrated: !!prev.dupOffMigrated
+      dupOffMigrated: !!prev.dupOffMigrated,
+      manualRules: Object.assign(readManualRules(), collectManualRules())
     }));
   } catch(e){}
 }
@@ -104,6 +119,7 @@ window.addEventListener('storage', (e) => {
       const cd = document.getElementById('checkDup'); if (cd) cd.checked = !!st.checkDup;
       updateDupStatusBanner();
       buildExpectedRules();
+      const box=document.getElementById('expectedBox'); if(box) box.style.display = document.getElementById('showExpected').checked ? 'block' : 'none';
     } catch(err){}
   }
 });
@@ -262,6 +278,7 @@ function switchTab(name){
  * -------------------------------------------------------------------------- */
 restorePersistedState();
 buildExpectedRules();
+toggleExpected();
 updateHistoryCount();
 announceStandalone();
 applySettingsToUI();
