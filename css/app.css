@@ -560,3 +560,7 @@ body{
 .dup-banner.on{background:rgba(46,160,67,.12);border:1px solid rgba(46,160,67,.45);color:#1e7e34;}
 .dup-banner.off{background:rgba(214,58,77,.12);border:1.5px solid var(--brand);color:#a11;font-weight:600;}
 .dup-off-note{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff3cd;border:1px solid #e0a800;color:#7a5b00;font-size:.8rem;font-weight:700;}
+.dup-banner .st-line{line-height:1.45;}
+.dup-banner .st-line + .st-line{margin-top:4px;}
+.dup-banner .st-on{color:#1e7e34;font-weight:600;}
+.dup-banner .st-off{color:#a11;}
