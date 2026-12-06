@@ -334,10 +334,15 @@ let pendingRecordTimer = null;
 function scheduleRecordSave(result, raw, errorReason, assemblies){
     playScanFeedback(result);
     let rec = { timestamp: new Date().toISOString(), result: result, errorReason: errorReason, assemblies: assemblies, rawScanData: raw };
+    // A still-pending record here is a typing partial being superseded
+    // (flushPendingBeforeValidation already flushed any completed scan):
+    // discard its journal entry so partials never reach history.
+    if(pendingRecord) journalRemove(pendingRecord);
     // Journal first (synchronous): the record now survives an app kill.
     // If even the journal write fails, record immediately instead of
     // waiting out the debounce.
     if(!journalAdd(rec)){
+        pendingRecord = null;
         try { saveHistoryRecord(rec); } catch(e){}
         return;
     }
