@@ -55,6 +55,59 @@ function idbTx(storeName, mode, work){
 function recordBytes(r){ try { return JSON.stringify(r).length; } catch(e){ return 0; } }
 function recomputeIdbBytes(){ idbApproxBytes = historyRecords.reduce((s, r) => s + recordBytes(r), 0); }
 
+/* Scan journal (v17.15 hardening): every scan is written to this small
+   localStorage journal the instant its verdict shows, then removed once
+   IndexedDB confirms the write. If the app is killed or a write fails
+   in between, the next launch merges journal records back into history
+   — a recorded PASS can never silently vanish, so its trace can never
+   pass twice. */
+const JOURNAL_KEY = 'gmscanpro_journal';
+
+function journalAdd(rec){
+  if(storageBackend !== 'idb') return true;
+  try {
+    let j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+    if(!Array.isArray(j)) j = [];
+    j.push(rec);
+    if(j.length > 500) j = j.slice(-500);
+    localStorage.setItem(JOURNAL_KEY, JSON.stringify(j));
+    return true;
+  } catch(e){ return false; }
+}
+
+function journalRemove(rec){
+  if(storageBackend !== 'idb') return;
+  try {
+    let j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+    if(!Array.isArray(j)) return;
+    let k = historyRecordKey(rec);
+    j = j.filter(r => historyRecordKey(r) !== k);
+    localStorage.setItem(JOURNAL_KEY, JSON.stringify(j));
+  } catch(e){}
+}
+
+function journalClear(){
+  try { localStorage.removeItem(JOURNAL_KEY); } catch(e){}
+}
+
+/* Merge any journal records IndexedDB never confirmed (kill/failure
+   between verdict and write) back into history. Runs at load. */
+async function journalMerge(){
+  let journal = [];
+  try { journal = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); } catch(e){}
+  if(!Array.isArray(journal) || !journal.length) return;
+  let seen = {};
+  historyRecords.forEach(r => { seen[historyRecordKey(r)] = true; });
+  let missing = journal.filter(r => r && r.timestamp && Array.isArray(r.assemblies) && r.assemblies.length && !seen[historyRecordKey(r)]);
+  if(missing.length){
+    missing.forEach(r => historyRecords.push(r));
+    historyRecords.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    await idbTx('history', 'readwrite', s => { missing.forEach(r => s.add(Object.assign({}, r))); });
+    recomputeIdbBytes();
+  }
+  journalClear();
+}
+
 /* Initial load: IndexedDB first; one-time verified migration from the
    localStorage copy (which is left untouched as a frozen fallback). */
 async function loadHistory(){
@@ -77,6 +130,8 @@ async function loadHistory(){
     recomputeIdbBytes();
     let snap = await idbTx('backup', 'readonly', s => s.get('snapshot'));
     backupSnapshotCache = (snap && Array.isArray(snap.records)) ? { clearedAt: snap.clearedAt, records: snap.records } : null;
+    await journalMerge();
+    if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(() => {}); }
     if(navigator.storage && navigator.storage.estimate){
       navigator.storage.estimate().then(est => { if(est && est.quota) idbQuotaBytes = est.quota; renderStorageMeter(); }).catch(() => {});
     }
@@ -125,7 +180,7 @@ function persistHistory(){
   if(storageBackend === 'idb'){
     recomputeIdbBytes();
     idbTx('history', 'readwrite', s => { s.clear(); historyRecords.forEach(r => s.add(Object.assign({}, r))); })
-      .then(() => { if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+      .then(() => { journalClear(); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
       .catch(() => {
         storageSaveFailed = true;
         showToast('⚠ Storage error — scans may not be saved. Export a CSV soon.');
@@ -141,13 +196,22 @@ function persistHistory(){
 function persistNewRecord(rec){
   if(storageBackend === 'idb'){
     idbApproxBytes += recordBytes(rec);
-    idbTx('history', 'readwrite', s => s.add(Object.assign({}, rec)))
-      .then(() => { if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+    let attempt = () => idbTx('history', 'readwrite', s => s.add(Object.assign({}, rec)));
+    attempt()
+      .then(() => { journalRemove(rec); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
       .catch(() => {
-        storageSaveFailed = true;
-        showToast('⚠ Storage error — this scan could NOT be saved. Export a CSV soon.');
-        renderStorageMeter();
-        persistHistoryLocal();
+        // One retry; the journal keeps the record safe either way and the
+        // next launch merges it back if both attempts fail.
+        setTimeout(() => {
+          attempt()
+            .then(() => { journalRemove(rec); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+            .catch(() => {
+              storageSaveFailed = true;
+              showToast('⚠ Storage error — this scan is held in the on-phone journal and will be restored on next launch. Export a CSV soon.');
+              renderStorageMeter();
+              persistHistoryLocal();
+            });
+        }, 1000);
       });
     return;
   }
@@ -228,24 +292,23 @@ function updateHistoryCount(){
     renderStorageMeter();
 }
 
-function saveHistory(result,raw,errorReason,assemblies){
-    let rec = {timestamp:new Date().toISOString(),result:result,errorReason:errorReason,assemblies:assemblies,rawScanData:raw};
+function saveHistoryRecord(rec){
     historyRecords.push(rec);
     persistNewRecord(rec);
     updateHistoryCount();
     // Company-server reporting only when server mode is actually on.
     if(appSettings.serverMode !== 'off' && String(appSettings.serverUrl || '').trim()){
       try {
-        let fa = assemblies.find(a => a.type === 'Final') || {};
-        let sa = assemblies.find(a => a.type === 'Converter') || {};
+        let fa = rec.assemblies.find(a => a.type === 'Final') || {};
+        let sa = rec.assemblies.find(a => a.type === 'Converter') || {};
         fetch(serverApiUrl('/api/scan'), {
             method: 'POST',
             headers: serverApiHeaders({'Content-Type': 'application/json'}),
             body: JSON.stringify({
                 device: getDeviceId(),
-                result: result,
-                raw_data: raw,
-                error_reason: errorReason,
+                result: rec.result,
+                raw_data: rec.rawScanData,
+                error_reason: rec.errorReason,
                 fa_vpps: fa.vpps || '',
                 fa_part: fa.part || '',
                 fa_trace: fa.trace || '',
@@ -270,17 +333,25 @@ let pendingRecordTimer = null;
 
 function scheduleRecordSave(result, raw, errorReason, assemblies){
     playScanFeedback(result);
-    pendingRecord = { result: result, raw: raw, errorReason: errorReason, assemblies: assemblies };
+    let rec = { timestamp: new Date().toISOString(), result: result, errorReason: errorReason, assemblies: assemblies, rawScanData: raw };
+    // Journal first (synchronous): the record now survives an app kill.
+    // If even the journal write fails, record immediately instead of
+    // waiting out the debounce.
+    if(!journalAdd(rec)){
+        try { saveHistoryRecord(rec); } catch(e){}
+        return;
+    }
+    pendingRecord = rec;
     clearTimeout(pendingRecordTimer);
     pendingRecordTimer = setTimeout(flushPendingRecord, 800);
 }
 
 function flushPendingRecord(){
     if(!pendingRecord) return;
-    let p = pendingRecord;
+    let rec = pendingRecord;
     pendingRecord = null;
     clearTimeout(pendingRecordTimer);
-    try { saveHistory(p.result, p.raw, p.errorReason, p.assemblies); } catch(e){}
+    try { saveHistoryRecord(rec); } catch(e){}
 }
 
 /* Called at the top of every validation. Flushes the pending record
@@ -291,7 +362,7 @@ function flushPendingBeforeValidation(){
     if(!pendingRecord) return;
     let scanEl = document.getElementById('scan');
     let raw = scanEl ? scanEl.value : '';
-    let stillTyping = raw.length > pendingRecord.raw.length && raw.startsWith(pendingRecord.raw);
+    let stillTyping = raw.length > pendingRecord.rawScanData.length && raw.startsWith(pendingRecord.rawScanData);
     if(!stillTyping) flushPendingRecord();
 }
 
