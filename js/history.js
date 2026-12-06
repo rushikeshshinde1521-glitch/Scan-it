@@ -8,24 +8,235 @@
  *   config -> utils -> dpm -> parser -> scanner -> history -> settings -> ui
  * ========================================================================== */
 
-/* ---------- storage-safe persistence + meter (v17.8) ---------- */
+/* ---------- storage backends (v17.15) ----------
+   History lives in IndexedDB (hundreds of MB) with localStorage kept as
+   the migration source and emergency fallback. The in-memory
+   historyRecords array stays the working set for validation; storage is
+   write-through: one put per scan, bulk rewrite for merge/repair/clear.
+   If IndexedDB is unavailable or fails, the app runs on localStorage
+   exactly as before (v17.14 behavior). */
 
-// Approximate localStorage budget for history on a phone browser.
-const HISTORY_STORAGE_BUDGET = 5 * 1024 * 1024;
+const HISTORY_STORAGE_BUDGET = 5 * 1024 * 1024; // localStorage fallback budget
+const IDB_NAME = 'gmscanpro_db';
+const IDB_MIGRATED_KEY = 'gmscanpro_idb_migrated';
 let storageSaveFailed = false;
+let storageBackend = 'local';   // 'idb' once IndexedDB has loaded
+let historyReady = false;       // validation waits for the initial load
+let idb = null;
+let backupSnapshotCache = null; // {clearedAt, records} | null
+let idbApproxBytes = 0;         // running size estimate for the meter
+let idbQuotaBytes = 0;          // from navigator.storage.estimate(), if available
 
+function idbOpen(){
+  return new Promise((resolve, reject) => {
+    try {
+      let req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        let db = req.result;
+        if(!db.objectStoreNames.contains('history')) db.createObjectStore('history', { keyPath: '_id', autoIncrement: true });
+        if(!db.objectStoreNames.contains('backup')) db.createObjectStore('backup', { keyPath: 'key' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch(e){ reject(e); }
+  });
+}
+
+function idbTx(storeName, mode, work){
+  return new Promise((resolve, reject) => {
+    let tx = idb.transaction(storeName, mode);
+    let req = work(tx.objectStore(storeName));
+    tx.oncomplete = () => resolve(req ? req.result : undefined);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function recordBytes(r){ try { return JSON.stringify(r).length; } catch(e){ return 0; } }
+function recomputeIdbBytes(){ idbApproxBytes = historyRecords.reduce((s, r) => s + recordBytes(r), 0); }
+
+/* Scan journal (v17.15 hardening): every scan is written to this small
+   localStorage journal the instant its verdict shows, then removed once
+   IndexedDB confirms the write. If the app is killed or a write fails
+   in between, the next launch merges journal records back into history
+   — a recorded PASS can never silently vanish, so its trace can never
+   pass twice. */
+const JOURNAL_KEY = 'gmscanpro_journal';
+
+function journalAdd(rec){
+  if(storageBackend !== 'idb') return true;
+  try {
+    let j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+    if(!Array.isArray(j)) j = [];
+    j.push(rec);
+    if(j.length > 500) j = j.slice(-500);
+    localStorage.setItem(JOURNAL_KEY, JSON.stringify(j));
+    return true;
+  } catch(e){ return false; }
+}
+
+function journalRemove(rec){
+  if(storageBackend !== 'idb') return;
+  try {
+    let j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]');
+    if(!Array.isArray(j)) return;
+    let k = historyRecordKey(rec);
+    j = j.filter(r => historyRecordKey(r) !== k);
+    localStorage.setItem(JOURNAL_KEY, JSON.stringify(j));
+  } catch(e){}
+}
+
+function journalClear(){
+  try { localStorage.removeItem(JOURNAL_KEY); } catch(e){}
+}
+
+/* Merge any journal records IndexedDB never confirmed (kill/failure
+   between verdict and write) back into history. Runs at load. */
+async function journalMerge(){
+  let journal = [];
+  try { journal = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); } catch(e){}
+  if(!Array.isArray(journal) || !journal.length) return;
+  let seen = {};
+  historyRecords.forEach(r => { seen[historyRecordKey(r)] = true; });
+  let missing = journal.filter(r => r && r.timestamp && Array.isArray(r.assemblies) && r.assemblies.length && !seen[historyRecordKey(r)]);
+  if(missing.length){
+    missing.forEach(r => historyRecords.push(r));
+    historyRecords.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    await idbTx('history', 'readwrite', s => { missing.forEach(r => s.add(Object.assign({}, r))); });
+    recomputeIdbBytes();
+  }
+  journalClear();
+}
+
+/* Initial load: IndexedDB first; one-time verified migration from the
+   localStorage copy (which is left untouched as a frozen fallback). */
+async function loadHistory(){
+  let localArr = [];
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if(raw){ const arr = JSON.parse(raw); if(Array.isArray(arr)) localArr = arr; }
+  } catch(e){}
+  try {
+    idb = await idbOpen();
+    let rows = await idbTx('history', 'readonly', s => s.getAll());
+    if((!rows || !rows.length) && localArr.length){
+      await idbTx('history', 'readwrite', s => { localArr.forEach(r => s.add(Object.assign({}, r))); });
+      rows = await idbTx('history', 'readonly', s => s.getAll());
+      if(!rows || rows.length !== localArr.length) throw new Error('migration count mismatch');
+      try { localStorage.setItem(IDB_MIGRATED_KEY, '1'); } catch(e){}
+    }
+    historyRecords = (rows || []).map(r => { let c = Object.assign({}, r); delete c._id; return c; });
+    storageBackend = 'idb';
+    recomputeIdbBytes();
+    let snap = await idbTx('backup', 'readonly', s => s.get('snapshot'));
+    backupSnapshotCache = (snap && Array.isArray(snap.records)) ? { clearedAt: snap.clearedAt, records: snap.records } : null;
+    await journalMerge();
+    if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(() => {}); }
+    if(navigator.storage && navigator.storage.estimate){
+      navigator.storage.estimate().then(est => { if(est && est.quota) idbQuotaBytes = est.quota; renderStorageMeter(); }).catch(() => {});
+    }
+  } catch(e){
+    historyRecords = localArr;
+    storageBackend = 'local';
+    backupSnapshotCache = readLocalBackup();
+  }
+  historyReady = true;
+  updateHistoryCount();
+  renderHistoryTab();
+  refreshBackupButton();
+  // If a scan was entered during the brief load, validate it now.
+  let scanEl = document.getElementById('scan');
+  if(scanEl && scanEl.value && scanEl.value.trim()) validateAndShow();
+}
+
+function readLocalBackup(){
+  try {
+    let b = JSON.parse(localStorage.getItem(HISTORY_BACKUP_KEY) || 'null');
+    return (b && Array.isArray(b.records)) ? b : null;
+  } catch(e){ return null; }
+}
+
+function saveBackupSnapshot(){
+  backupSnapshotCache = { clearedAt: new Date().toISOString(), records: historyRecords.slice() };
+  if(storageBackend === 'idb'){
+    idbTx('backup', 'readwrite', s => s.put(Object.assign({ key: 'snapshot' }, backupSnapshotCache))).catch(() => {});
+  } else {
+    try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify(backupSnapshotCache)); } catch(e){}
+  }
+}
+
+function dropBackupSnapshot(){
+  backupSnapshotCache = null;
+  if(storageBackend === 'idb'){
+    idbTx('backup', 'readwrite', s => s.delete('snapshot')).catch(() => {});
+  } else {
+    try { localStorage.removeItem(HISTORY_BACKUP_KEY); } catch(e){}
+  }
+  refreshBackupButton();
+}
+
+/* Bulk rewrite: merge / repair / clear / restore. */
 function persistHistory(){
+  if(storageBackend === 'idb'){
+    recomputeIdbBytes();
+    idbTx('history', 'readwrite', s => { s.clear(); historyRecords.forEach(r => s.add(Object.assign({}, r))); })
+      .then(() => { journalClear(); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+      .catch(() => {
+        storageSaveFailed = true;
+        showToast('⚠ Storage error — scans may not be saved. Export a CSV soon.');
+        renderStorageMeter();
+        persistHistoryLocal();
+      });
+    return;
+  }
+  persistHistoryLocal();
+}
+
+/* Per-scan write: one IndexedDB put (no full-array rewrite). */
+function persistNewRecord(rec){
+  if(storageBackend === 'idb'){
+    idbApproxBytes += recordBytes(rec);
+    let attempt = () => idbTx('history', 'readwrite', s => s.add(Object.assign({}, rec)));
+    attempt()
+      .then(() => { journalRemove(rec); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+      .catch(() => {
+        // One retry; the journal keeps the record safe either way and the
+        // next launch merges it back if both attempts fail.
+        setTimeout(() => {
+          attempt()
+            .then(() => { journalRemove(rec); if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); } })
+            .catch(() => {
+              storageSaveFailed = true;
+              showToast('⚠ Storage error — this scan is held in the on-phone journal and will be restored on next launch. Export a CSV soon.');
+              renderStorageMeter();
+              persistHistoryLocal();
+            });
+        }, 1000);
+      });
+    return;
+  }
+  persistHistoryLocal();
+}
+
+/* localStorage path (fallback backend). v17.14 behavior plus: the backup
+   snapshot is dropped proactively at high usage so it can never halve
+   the effective capacity. */
+function persistHistoryLocal(){
   let payload;
   try { payload = JSON.stringify(historyRecords); } catch(e){ return; }
   try {
     localStorage.setItem(HISTORY_KEY, payload);
     if(storageSaveFailed){ storageSaveFailed = false; renderStorageMeter(); }
+    if(backupSnapshotCache && historyStorageBytes() >= HISTORY_STORAGE_BUDGET * 0.85){
+      dropBackupSnapshot();
+      showToast('Storage nearly full — old backup snapshot removed so scans keep saving. Export a CSV soon.');
+      renderStorageMeter();
+    }
     return;
   } catch(e){}
   // Storage full: the backup snapshot is expendable, current scans are not.
-  // Drop the snapshot and retry once so saving never stops silently.
   try {
-    localStorage.removeItem(HISTORY_BACKUP_KEY);
+    dropBackupSnapshot();
     localStorage.setItem(HISTORY_KEY, payload);
     storageSaveFailed = false;
     showToast('Storage was full — backup snapshot removed so scans keep saving. Export a CSV soon.');
@@ -47,14 +258,25 @@ function historyStorageBytes(){
 function renderStorageMeter(){
   let el = document.getElementById('storageMeter');
   if(!el) return;
+  let note = '';
+  if(storageSaveFailed) note = '<div style="color:var(--brand);font-weight:700;margin-top:4px;">⚠ Storage error — scans are NOT being saved. Export a CSV, then clear history (supervisor PIN).</div>';
+  if(storageBackend === 'idb'){
+    let mb = (idbApproxBytes / (1024 * 1024)).toFixed(2);
+    let pct = idbQuotaBytes ? Math.min(100, Math.round(idbApproxBytes / idbQuotaBytes * 100)) : 0;
+    let color = pct >= 85 ? 'var(--brand)' : (pct >= 60 ? '#d97706' : 'var(--green)');
+    if(!note && pct >= 85) note = '<div style="color:var(--brand);font-weight:600;margin-top:4px;">Storage almost full — export a CSV and clear history soon.</div>';
+    el.innerHTML =
+      '<div style="font-size:.85rem;color:var(--muted);">History storage: <b style="color:var(--ink);">' + historyRecords.length + ' scans</b> · ~' + mb + ' MB (IndexedDB)</div>'
+      + '<div style="height:8px;background:var(--line);border-radius:4px;margin-top:6px;overflow:hidden;"><div style="height:100%;width:' + Math.max(pct, 1) + '%;background:' + color + ';"></div></div>'
+      + note;
+    return;
+  }
   let bytes = historyStorageBytes();
   let pct = Math.min(100, Math.round(bytes / HISTORY_STORAGE_BUDGET * 100));
   let mb = (bytes / (1024 * 1024)).toFixed(2);
   let color = pct >= 85 ? 'var(--brand)' : (pct >= 60 ? '#d97706' : 'var(--green)');
-  let note = '';
-  if(storageSaveFailed) note = '<div style="color:var(--brand);font-weight:700;margin-top:4px;">⚠ Storage full — scans are NOT being saved. Export a CSV, then clear history (supervisor PIN).</div>';
-  else if(pct >= 85) note = '<div style="color:var(--brand);font-weight:600;margin-top:4px;">Storage almost full — export a CSV and clear history soon.</div>';
-  else if(pct >= 60) note = '<div style="color:#d97706;font-weight:600;margin-top:4px;">Storage over halfway — export a CSV soon.</div>';
+  if(!note && pct >= 85) note = '<div style="color:var(--brand);font-weight:600;margin-top:4px;">Storage almost full — export a CSV and clear history soon.</div>';
+  else if(!note && pct >= 60) note = '<div style="color:#d97706;font-weight:600;margin-top:4px;">Storage over halfway — export a CSV soon.</div>';
   el.innerHTML =
     '<div style="font-size:.85rem;color:var(--muted);">History storage: <b style="color:var(--ink);">' + historyRecords.length + ' scans</b> · ~' + mb + ' MB of ~5 MB (' + pct + '%)</div>'
     + '<div style="height:8px;background:var(--line);border-radius:4px;margin-top:6px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:' + color + ';"></div></div>'
@@ -70,22 +292,23 @@ function updateHistoryCount(){
     renderStorageMeter();
 }
 
-function saveHistory(result,raw,errorReason,assemblies){
-    historyRecords.push({timestamp:new Date().toISOString(),result:result,errorReason:errorReason,assemblies:assemblies,rawScanData:raw});
-    persistHistory();
+function saveHistoryRecord(rec){
+    historyRecords.push(rec);
+    persistNewRecord(rec);
     updateHistoryCount();
-    playScanFeedback(result);
-    try {
-        let fa = assemblies.find(a => a.type === 'Final') || {};
-        let sa = assemblies.find(a => a.type === 'Converter') || {};
+    // Company-server reporting only when server mode is actually on.
+    if(appSettings.serverMode !== 'off' && String(appSettings.serverUrl || '').trim()){
+      try {
+        let fa = rec.assemblies.find(a => a.type === 'Final') || {};
+        let sa = rec.assemblies.find(a => a.type === 'Converter') || {};
         fetch(serverApiUrl('/api/scan'), {
             method: 'POST',
             headers: serverApiHeaders({'Content-Type': 'application/json'}),
             body: JSON.stringify({
                 device: getDeviceId(),
-                result: result,
-                raw_data: raw,
-                error_reason: errorReason,
+                result: rec.result,
+                raw_data: rec.rawScanData,
+                error_reason: rec.errorReason,
                 fa_vpps: fa.vpps || '',
                 fa_part: fa.part || '',
                 fa_trace: fa.trace || '',
@@ -94,8 +317,62 @@ function saveHistory(result,raw,errorReason,assemblies){
                 sa_trace: sa.trace || ''
             })
         }).catch(()=>{});
-    } catch(e) {}
+      } catch(e) {}
+    }
 }
+
+/* ---------- debounced scan recording (v17.15) ----------
+   Verdict + sound/vibration stay instant; the history record is written
+   once the input settles (~800 ms) so typing a label by hand no longer
+   records a FAIL per keystroke. Scans/pastes are single-burst, so floor
+   behavior is unchanged. A new, non-growing input (next label, rescan)
+   flushes the pending record first, so duplicate checks always see it. */
+
+let pendingRecord = null;
+let pendingRecordTimer = null;
+
+function scheduleRecordSave(result, raw, errorReason, assemblies){
+    playScanFeedback(result);
+    let rec = { timestamp: new Date().toISOString(), result: result, errorReason: errorReason, assemblies: assemblies, rawScanData: raw };
+    // A still-pending record here is a typing partial being superseded
+    // (flushPendingBeforeValidation already flushed any completed scan):
+    // discard its journal entry so partials never reach history.
+    if(pendingRecord) journalRemove(pendingRecord);
+    // Journal first (synchronous): the record now survives an app kill.
+    // If even the journal write fails, record immediately instead of
+    // waiting out the debounce.
+    if(!journalAdd(rec)){
+        pendingRecord = null;
+        try { saveHistoryRecord(rec); } catch(e){}
+        return;
+    }
+    pendingRecord = rec;
+    clearTimeout(pendingRecordTimer);
+    pendingRecordTimer = setTimeout(flushPendingRecord, 800);
+}
+
+function flushPendingRecord(){
+    if(!pendingRecord) return;
+    let rec = pendingRecord;
+    pendingRecord = null;
+    clearTimeout(pendingRecordTimer);
+    try { saveHistoryRecord(rec); } catch(e){}
+}
+
+/* Called at the top of every validation. Flushes the pending record
+   unless the operator is still typing (input growing by appends) — a
+   partial label can never pass field validation, so the duplicate
+   check never needs it flushed early. */
+function flushPendingBeforeValidation(){
+    if(!pendingRecord) return;
+    let scanEl = document.getElementById('scan');
+    let raw = scanEl ? scanEl.value : '';
+    let stillTyping = raw.length > pendingRecord.rawScanData.length && raw.startsWith(pendingRecord.rawScanData);
+    if(!stillTyping) flushPendingRecord();
+}
+
+window.addEventListener('pagehide', flushPendingRecord);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') flushPendingRecord(); });
 
 /* ---------- PIN-gated history clear (v17.7) ---------- */
 
@@ -158,7 +435,7 @@ function submitPin(){
 function doClearHistory(){
     if(confirm('Clear all ' + historyRecords.length + ' stored scans?\n\nA backup snapshot will be saved on this phone first — you can restore it anytime from the History tab.')){
         // v17.6 safeguard: never destroy history without a restorable snapshot.
-        try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
+        saveBackupSnapshot();
         historyRecords = [];
         persistHistory();
         updateHistoryCount();
@@ -167,12 +444,7 @@ function doClearHistory(){
     }
 }
 
-function readHistoryBackup(){
-    try {
-        let b = JSON.parse(localStorage.getItem(HISTORY_BACKUP_KEY) || 'null');
-        return (b && Array.isArray(b.records)) ? b : null;
-    } catch(e){ return null; }
-}
+function readHistoryBackup(){ return backupSnapshotCache; }
 
 function refreshBackupButton(){
     let btn = document.getElementById('restoreBackupBtn');
@@ -249,7 +521,7 @@ function removeDuplicateRecords(){
     if(!dupGroups.length){ showToast('No duplicate records found.'); return; }    let removeCount = dupGroups.reduce((s,g) => s + removableCopies(g).length, 0);
     openPinModal(function(){
         if(!confirm('Remove ' + removeCount + ' duplicate records?\n\nOnly exact copies of the same scan are removed — every genuine scan stays, including scans that found duplicates. A backup snapshot will be saved first.')) return;
-        try { localStorage.setItem(HISTORY_BACKUP_KEY, JSON.stringify({clearedAt:new Date().toISOString(), records:historyRecords})); } catch(e){}
+        saveBackupSnapshot();
         let toRemove = new Set();
         dupGroups.forEach(g => removableCopies(g).forEach(r => toRemove.add(r)));
         historyRecords = historyRecords.filter(r => !toRemove.has(r));
@@ -387,9 +659,11 @@ function recordsFromCsv(text){
         addGroup(finals, 'Final');
         addGroup(converters, 'Converter');
         if(!assemblies.length) continue;
+        let res = String(cells[iRes]||'').trim().toUpperCase();
+        if(res !== 'PASS' && res !== 'FAIL') continue; // never invent a PASS from a blank/garbled cell
         out.push({
             timestamp: ts,
-            result: String(cells[iRes]||'').trim().toUpperCase() === 'FAIL' ? 'FAIL' : 'PASS',
+            result: res,
             errorReason: iErr >= 0 ? String(cells[iErr]||'') : '',
             assemblies: assemblies,
             rawScanData: '',
